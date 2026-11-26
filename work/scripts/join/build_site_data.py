@@ -1,0 +1,1934 @@
+"""TAIFAS join: turn work/out/*.json into site/data/*.json (agent `join`). Re-runnable.
+
+    ROOT/work/.venv/bin/python -I ROOT/work/scripts/join/build_site_data.py
+
+Inputs : work/out/{grid,munis,muni_hex_weights,geo_layers,socio,economy,culture,climate,osm}.json
+Outputs: site/data/{hexes,geo,cities,wonders,lenses,advisors,explorer_munis,explorer_provs,meta}.json
+Cache  : work/raw/join/pt2muni.pkl (point -> municipality spatial join, keyed by input mtimes)
+"""
+import datetime
+import json
+import math
+import os
+import pickle
+import re
+import sys
+import unicodedata
+from collections import Counter, defaultdict
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WORK = os.path.dirname(os.path.dirname(HERE))
+ROOT = os.path.dirname(WORK)
+OUT = os.path.join(WORK, "out")
+SITE = os.path.join(ROOT, "site", "data")
+CACHE = os.path.join(WORK, "raw", "join")
+os.makedirs(SITE, exist_ok=True)
+os.makedirs(CACHE, exist_ok=True)
+sys.path.insert(0, os.path.join(WORK, "scripts", "geo"))
+import geo  # noqa: E402
+
+LOG = []
+
+
+def log(*a):
+    s = " ".join(str(x) for x in a)
+    LOG.append(s)
+    print(s)
+
+
+def load(name):
+    with open(os.path.join(OUT, name + ".json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+# ------------------------------------------------------------------ number helpers
+def rnd(v, nd=2):
+    if v is None:
+        return None
+    try:
+        if isinstance(v, (bool, np.bool_)):
+            return int(v)
+        v = float(v)
+    except (TypeError, ValueError):
+        return v
+    if not math.isfinite(v):
+        return None
+    if nd <= 0:
+        return int(round(v))
+    r = round(v, nd)
+    return int(r) if r == int(r) and abs(r) < 1e15 else r
+
+
+def sig(v, s=3):
+    """round to s significant digits (keeps ints for big numbers)"""
+    if v is None:
+        return None
+    v = float(v)
+    if not math.isfinite(v):
+        return None
+    if v == 0:
+        return 0
+    d = s - int(math.floor(math.log10(abs(v)))) - 1
+    return rnd(v, max(d, 0)) if d > 0 else int(round(v, d))
+
+
+def fmt(v, nd=0):
+    """Spanish number formatting: 1.234.567,8"""
+    if v is None:
+        return "—"
+    v = round(float(v), nd)  # round first, so -0,04 prints "0,0" and not "-0,0"
+    s = f"{abs(v):,.{nd}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    if nd == 0 and abs(v) < 10000:  # RAE: no thousands separator for 4-digit numbers
+        s = s.replace(".", "")
+    return ("-" if v < 0 else "") + s
+
+
+def plural(n, one, many):
+    """'1 bar' / '23 bares' with Spanish number formatting"""
+    return f"{fmt(n)} {one if round(n) == 1 else many}"
+
+
+def fmtM(v):
+    if v >= 1e6:
+        return fmt(v / 1e6, 1) + " M"
+    if v >= 1e4:
+        return fmt(v / 1e3, 0) + " mil"
+    return fmt(v)
+
+
+def col(arr, nd=2):
+    return [rnd(x, nd) if x is not None and not (isinstance(x, float) and math.isnan(x)) else None for x in arr]
+
+
+def nan2none(a, nd=2):
+    a = np.asarray(a, float)
+    return [None if not np.isfinite(x) else rnd(x, nd) for x in a]
+
+
+def pctrank(a):
+    """percentile rank in (0,1] for finite values, ties averaged; NaN stays NaN"""
+    a = np.asarray(a, float)
+    out = np.full(a.shape, np.nan)
+    m = np.isfinite(a)
+    v = a[m]
+    if not len(v):
+        return out
+    order = v.argsort(kind="mergesort")
+    ranks = np.empty(len(v))
+    sv = v[order]
+    i = 0
+    while i < len(sv):
+        j = i
+        while j + 1 < len(sv) and sv[j + 1] == sv[i]:
+            j += 1
+        ranks[order[i:j + 1]] = (i + j) / 2.0 + 1
+        i = j + 1
+    out[m] = ranks / len(v)
+    return out
+
+
+def spearman(a, b):
+    a = np.asarray(a, float)
+    b = np.asarray(b, float)
+    m = np.isfinite(a) & np.isfinite(b)
+    if m.sum() < 10:
+        return None, int(m.sum())
+    ra, rb = pctrank(a[m]), pctrank(b[m])
+    return float(np.corrcoef(ra, rb)[0, 1]), int(m.sum())
+
+
+def comp_score(a):
+    """component score in [0,1]: 0 for zero/NaN, percentile rank among positive values otherwise"""
+    a = np.nan_to_num(np.asarray(a, float), nan=0.0)
+    out = np.zeros(a.shape)
+    m = a > 0
+    if m.any():
+        out[m] = pctrank(a[m])
+    return out
+
+
+def to_yield(score):
+    """combined score -> 0..12 game yield (rank based, skewed so 10-12 are rare)"""
+    s = np.nan_to_num(np.asarray(score, float))
+    out = np.zeros(s.shape, int)
+    m = s > 0
+    if m.any():
+        p = pctrank(s[m])
+        out[m] = np.clip(np.round(12 * p ** 1.6), 0, 12).astype(int)
+    return out
+
+
+# ------------------------------------------------------------------ load inputs
+grid = geo.load_grid()
+G = grid["cols"]
+N = grid["n"]
+assert G["id"] == list(range(N))
+munis_meta = load("munis")
+MUN = munis_meta["munis"]
+PROVN = munis_meta["provs"]
+CCAAN = munis_meta["ccaas"]
+W = load("muni_hex_weights")
+GL = load("geo_layers")
+socio = load("socio")
+econ = load("economy")
+cult = load("culture")
+clim = load("climate")
+osm = load("osm")
+SM, SP, SC = socio["muni"], socio["prov"], socio["ccaa"]
+EM, EP, EC, ENAT = econ["muni"], econ["prov"], econ["ccaa"], econ.get("nat", {})
+CM = cult["muni"]
+log(f"inputs: hexes={N} munis={len(MUN)} socio.muni={len(SM)} econ.muni={len(EM)} culture.muni={len(CM)}")
+extra = sorted(set(SM) - set(MUN))
+if extra:
+    log("socio munis not in grid (skipped):", extra)
+
+HX = np.array(G["x"], float)
+HY = np.array(G["y"], float)
+HLON = np.array(G["lon"], float)
+HLAT = np.array(G["lat"], float)
+HPROV = G["prov"]
+HCCAA = G["ccaa"]
+QR = {(q, r): i for i, (q, r) in enumerate(zip(G["q"], G["r"]))}
+DIRS = ((1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1))
+NEI = [[QR[(G["q"][i] + a, G["r"][i] + b)] for a, b in DIRS if (G["q"][i] + a, G["r"][i] + b) in QR] for i in range(N)]
+
+
+def ring(i, k):
+    """hex ids at exact distance k from hex i (only land hexes)"""
+    q0, r0 = G["q"][i], G["r"][i]
+    out = []
+    for dq in range(-k, k + 1):
+        for dr in range(max(-k, -dq - k), min(k, -dq + k) + 1):
+            if max(abs(dq), abs(dr), abs(dq + dr)) == k:
+                j = QR.get((q0 + dq, r0 + dr))
+                if j is not None:
+                    out.append(j)
+    return out
+
+
+# municipality -> main hex
+MAINHEX = {c: max(ws, key=lambda t: t[1])[0] for c, ws in W.items()}
+
+
+def mpop(c):
+    return (SM.get(c) or {}).get("pop")
+
+
+# ------------------------------------------------------------------ points -> hex & muni
+def pts_xy(items):
+    a = np.array([[it[0], it[1]] for it in items], float) if items else np.zeros((0, 2))
+    return a
+
+
+def to_hex(items, snap_km=0):
+    a = pts_xy(items)
+    if not len(a):
+        return np.zeros(0, int)
+    x, y = geo.project(a[:, 0], a[:, 1])
+    q, r = geo.xy_to_qr(x, y)
+    out = np.full(len(a), -1, int)
+    for k in range(len(a)):
+        h = geo._index.get((int(q[k]), int(r[k])))
+        if h is None:
+            h = geo._alias.get((int(q[k]), int(r[k])))
+        if h is None and snap_km:
+            h = geo.xy_to_hex(x[k], y[k], snap_km)
+        out[k] = -1 if h is None else h
+    return out
+
+
+OSMP = {k: v["items"] for k, v in osm["points"].items()}
+# castles: drop OSM castle_type palace/manor/stately/mansion (city palaces, e.g. 60 "palaus" in Barcelona)
+NOT_CASTLE = {"palace", "manor", "stately", "mansion", "maison"}
+_nc = len(OSMP["castles"])
+OSMP["castles"] = [it for it in OSMP["castles"] if (it[3] if len(it) > 3 else None) not in NOT_CASTLE]
+log(f"castles: kept {len(OSMP['castles'])}/{_nc} (dropped castle_type palace/manor/stately/mansion)")
+CP ={k: v["items"] for k, v in cult["points"].items()}
+CLP = {k: v["items"] for k, v in clim["points"].items()}
+COASTAL = {"ports", "marinas", "beaches", "lighthouses", "airports"}
+LAYERS = {}  # name -> items
+for k, v in OSMP.items():
+    LAYERS["osm:" + k] = v
+for k, v in CP.items():
+    LAYERS["cult:" + k] = v
+for k in ("quakes", "fires"):
+    LAYERS["clim:" + k] = CLP[k]
+PHEX = {}
+for k, items in LAYERS.items():
+    base = k.split(":")[1]
+    PHEX[k] = to_hex(items, snap_km=8 if (base in COASTAL or k.startswith("cult:")) else 0)
+log("points->hex:", ", ".join(f"{k.split(':')[1]} {int((h >= 0).sum())}/{len(h)}" for k, h in PHEX.items()))
+
+# point -> municipality (spatial join against es-atlas polygons; cached)
+MUNI_LAYERS = [k for k in LAYERS if k.split(":")[1] not in ("cafes", "restaurants", "quakes", "unescoParts", "sunGrid")]
+src_files = [os.path.join(OUT, f) for f in ("osm.json", "culture.json", "climate.json", "munis.json")]
+key = [round(os.path.getmtime(f)) for f in src_files] + sorted(MUNI_LAYERS) + [len(LAYERS[k]) for k in sorted(MUNI_LAYERS)]
+cache_f = os.path.join(CACHE, "pt2muni.pkl")
+PMUNI = None
+if os.path.exists(cache_f):
+    with open(cache_f, "rb") as f:
+        ck = pickle.load(f)
+    if ck.get("key") == key:
+        PMUNI = ck["data"]
+if PMUNI is None:
+    import shapely
+    from shapely.strtree import STRtree
+    from common import topo_decode  # geo agent helper (reads raw/geo/es_municipalities.json as data)
+    ms = topo_decode(os.path.join(WORK, "raw", "geo", "es_municipalities.json"), "municipalities")
+    ms = [(c.zfill(5), g) for c, _, g in ms if c.zfill(5) in MUN and g is not None]
+    codes = np.array([c for c, _ in ms])
+    geoms = [g for _, g in ms]
+    tree = STRtree(geoms)
+    PMUNI = {}
+    for k in MUNI_LAYERS:
+        a = pts_xy(LAYERS[k])
+        res = np.array([None] * len(a), dtype=object)
+        if len(a):
+            pts = shapely.points(a)
+            ii, jj = tree.query(pts, predicate="within")
+            res[ii] = codes[jj]
+            miss = np.where(res == None)[0]  # noqa: E711
+            if len(miss):
+                ii2, jj2 = tree.query_nearest(pts[miss], max_distance=0.03)
+                res[miss[ii2]] = codes[jj2]
+        PMUNI[k] = res
+        log(f"  {k}: {sum(r is not None for r in res)}/{len(res)} in a municipality")
+    with open(cache_f, "wb") as f:
+        pickle.dump({"key": key, "data": PMUNI}, f)
+
+
+def hex_count(k, weights=None):
+    h = PHEX[k]
+    m = h >= 0
+    w = None if weights is None else np.nan_to_num(np.asarray(weights, float))[m]
+    return np.bincount(h[m], weights=w, minlength=N).astype(float)
+
+
+def muni_count(k, weights=None):
+    out = Counter()
+    for i, c in enumerate(PMUNI[k]):
+        if c is not None:
+            out[c] += 1 if weights is None else (weights[i] or 0)
+    return out
+
+
+# ------------------------------------------------------------------ municipality table
+CODES = sorted(MUN)
+
+# Wikidata, one SPARQL query for every municipality (INE code P772): official area P2046 and elevation P2044
+# (psn: = values normalised to SI units, so km² vs ha vs m² does not matter). Cached; deprecated ranks ignored.
+WD_F = os.path.join(CACHE, "wikidata_muni_area_elev.json")
+WD_Q = """SELECT ?m ?ine ?area ?arank ?elev ?erank WHERE {
+  ?m wdt:P772 ?ine . FILTER(STRLEN(?ine) = 5)
+  OPTIONAL { ?m p:P2046 ?as . ?as psn:P2046/wikibase:quantityAmount ?area . ?as wikibase:rank ?arank . }
+  OPTIONAL { ?m p:P2044 ?es . ?es psn:P2044/wikibase:quantityAmount ?elev . ?es wikibase:rank ?erank . }
+}"""
+
+
+def wd_fetch():
+    import time
+    import requests
+    for k in range(6):
+        try:
+            r = requests.get("https://query.wikidata.org/sparql", params={"query": WD_Q, "format": "json"}, timeout=180,
+                             headers={"User-Agent": "taifas-hexmap/0.1 (educational project)", "Accept": "application/sparql-results+json"})
+        except requests.RequestException as e:
+            log("wikidata fetch error:", e)
+            time.sleep(15 * 2 ** k)
+            continue
+        if r.status_code == 429 or r.status_code >= 500:
+            try:
+                wait = float(r.headers.get("Retry-After") or 0)
+            except ValueError:
+                wait = 0
+            time.sleep(max(wait, 15 * 2 ** k))
+            continue
+        r.raise_for_status()
+        short = lambda b, key: b[key]["value"].rsplit("/", 1)[-1].split("#")[-1] if key in b else None  # noqa: E731
+        num = lambda b, key: float(b[key]["value"]) if key in b else None  # noqa: E731
+        rows = [[short(b, "m"), b["ine"]["value"], num(b, "area"), short(b, "arank"), num(b, "elev"), short(b, "erank")]
+                for b in r.json()["results"]["bindings"]]
+        with open(WD_F, "w", encoding="utf-8") as f:
+            json.dump({"query": WD_Q, "fetched": datetime.date.today().isoformat(), "rows": rows}, f)
+        return rows
+    log("wikidata fetch FAILED: falling back to es-atlas areas and hex elevations")
+    return []
+
+
+if os.path.exists(WD_F):
+    with open(WD_F, encoding="utf-8") as f:
+        WD_ROWS = json.load(f)["rows"]
+else:
+    WD_ROWS = wd_fetch()
+WD_AREA, WD_ELEV = defaultdict(lambda: defaultdict(set)), defaultdict(lambda: defaultdict(set))
+for _q, ine, a, ar, e, er in WD_ROWS:
+    if len(ine) != 5:
+        continue
+    if a is not None and a > 0:
+        WD_AREA[ine][ar].add(a / 1e6)
+    if e is not None:
+        WD_ELEV[ine][er].add(e)
+
+
+def wd_best(d):
+    """values of the best rank present (preferred > normal; deprecated never used)"""
+    return sorted(d.get("PreferredRank") or d.get("NormalRank") or [])
+
+
+MT = {c: {} for c in CODES}  # merged numeric table per municipality
+_area_n = Counter()
+for c in CODES:
+    MT[c].update({k: v for k, v in (SM.get(c) or {}).items() if isinstance(v, (int, float))})
+    MT[c].update({k: v for k, v in (EM.get(c) or {}).items() if isinstance(v, (int, float))})
+    if (CM.get(c) or {}).get("bic") is not None:
+        MT[c]["bic"] = CM[c]["bic"]
+    a = MUN[c].get("area_km2")  # es-atlas: quantised to ~190 m, so small municipalities come out too small
+    cand = wd_best(WD_AREA.get(c, {}))
+    if cand and a:
+        w = min(cand, key=lambda x: abs(math.log(x / a)))
+        # sanity check: Wikidata has unit slips (x10, x100) and stale values; the es-atlas boundary error is about
+        # proportional to the perimeter, so tolerate max(15 %, 2·sqrt(area) + 1 km²) and fall back otherwise
+        if abs(w - a) <= max(0.15 * a, 2 * math.sqrt(a) + 1):
+            a = w
+            _area_n["wikidata"] += 1
+        else:
+            _area_n["es-atlas (Wikidata rejected)"] += 1
+    elif cand:
+        a = cand[0]
+        _area_n["wikidata"] += 1
+    else:
+        _area_n["es-atlas (no Wikidata)"] += 1
+    if a:
+        MT[c]["area"] = a
+log("municipal areas:", dict(_area_n))
+# Padrón 2021 from the cached INE table 29005 (same file socio/build.py reads): post-pandemic change 2021 -> 2025
+POP21 = {}
+_t29005 = os.path.join(WORK, "raw", "socio", "t29005.csv")
+if os.path.exists(_t29005):
+    with open(_t29005, encoding="utf-8-sig") as f:
+        next(f)
+        for line in f:
+            r = line.rstrip("\n").split(";")
+            if len(r) >= 4 and r[1] == "Total" and r[2] == "2021" and r[3].strip().strip('"') not in ("", "..", ".", "-"):
+                POP21[r[0][:5]] = int(r[3].strip().strip('"').replace(".", ""))
+for c in CODES:
+    if POP21.get(c) and MT[c].get("pop"):
+        MT[c]["pop2021"] = POP21[c]
+        MT[c]["popChange21"] = (MT[c]["pop"] / POP21[c] - 1) * 100
+log(f"padrón 2021: {len(POP21)} municipios en t29005; popChange21 en {sum(1 for c in CODES if 'popChange21' in MT[c])}/{len(CODES)}")
+OSM_COUNT_LAYERS = ["bars", "churches", "cathedrals", "monasteries", "castles", "museums", "universities",
+                    "roundabouts", "mercadona", "lidl", "windTurbines", "military", "beaches", "mines",
+                    "solarFarms", "powerplants", "bullrings", "lighthouses", "marinas", "ports", "airports", "stadiums"]
+for L in OSM_COUNT_LAYERS:
+    for c, n in muni_count("osm:" + L).items():
+        MT[c][L] = n
+mwv = [it[4] if len(it) > 4 else None for it in OSMP["powerplants"]]
+for c, v in muni_count("osm:powerplants", mwv).items():
+    MT[c]["mw"] = v
+for c, v in muni_count("clim:fires", [it[3] for it in CLP["fires"]]).items():
+    MT[c]["fireHa"] = v
+for c, n in muni_count("cult:fiestas").items():
+    MT[c]["fiestas"] = n
+for c in CODES:
+    t = MT[c]
+    pop = t.get("pop")
+    for L in ("bars", "churches", "castles", "museums", "universities", "roundabouts", "windTurbines", "beaches",
+              "mercadona", "bic"):
+        t.setdefault(L, 0)
+    if pop:
+        if t.get("area"):
+            t["dens"] = pop / t["area"]
+        t["barsPer10k"] = t["bars"] / pop * 1e4
+        t["churchesPer10k"] = t["churches"] / pop * 1e4
+        if t.get("biz") is not None:
+            t["bizPer1k"] = t["biz"] / pop * 1e3
+        hn = (t.get("hotelNights") or 0) + (t.get("aptNights") or 0)
+        if t.get("hotelNights") is not None or t.get("aptNights") is not None:
+            t["touristNightsPc"] = hn / pop
+    if t.get("churches"):
+        t["barChurch"] = t["bars"] / t["churches"]
+    if t.get("area"):
+        t["roundaboutsPer100km2"] = t["roundabouts"] / t["area"] * 100
+
+# province population (sum of municipalities)
+PROVPOP = defaultdict(float)
+for c in CODES:
+    if mpop(c):
+        PROVPOP[MUN[c]["prov"]] += mpop(c)
+SPAIN_POP = sum(PROVPOP.values())
+log(f"Spain population (sum munis in grid) = {SPAIN_POP:,.0f}; Madrid = {mpop('28079'):,}")
+
+# ------------------------------------------------------------------ municipality -> hex aggregation
+popH = np.zeros(N)
+pop01H = np.zeros(N)   # pop2001 of munis with both
+pop25bH = np.zeros(N)  # pop2025 of munis with both
+areaH = np.zeros(N)
+pop21H = np.zeros(N)   # pop2021 of munis with both
+pop25cH = np.zeros(N)  # pop2025 of munis with both
+RATE_FIELDS = ["incomePerson", "age65", "foreign", "under18", "ageMean", "gini", "hhSingle"]
+num = {f: np.zeros(N) for f in RATE_FIELDS}
+den = {f: np.zeros(N) for f in RATE_FIELDS}
+COUNT_FIELDS = ["bic", "biz", "hotelNights", "aptNights", "unempReg"]
+cntH = {f: np.zeros(N) for f in COUNT_FIELDS}
+for c in CODES:
+    t = MT[c]
+    pop = t.get("pop") or 0
+    for h, w in W[c]:
+        popH[h] += w * pop
+        if t.get("area"):
+            areaH[h] += w * t["area"]
+        if t.get("pop2001") and pop:
+            pop01H[h] += w * t["pop2001"]
+            pop25bH[h] += w * pop
+        if t.get("pop2021") and pop:
+            pop21H[h] += w * t["pop2021"]
+            pop25cH[h] += w * pop
+        for f in RATE_FIELDS:
+            v = t.get(f)
+            # share of single-person households is weighted by households (pop / mean household size), the rest by people
+            wt = pop / t["hhSize"] if f == "hhSingle" and t.get("hhSize") else pop
+            if v is not None and pop:
+                num[f][h] += w * wt * v
+                den[f][h] += w * wt
+        for f in COUNT_FIELDS:
+            if t.get(f) is not None:
+                cntH[f][h] += w * t[f]
+HEX_KM2 = 1.5 * math.sqrt(3) * geo.R ** 2 / 1e6
+areaH = np.where(areaH > 0.5, areaH, HEX_KM2 * np.maximum(np.array(G["landFrac"], float), 0.05))
+with np.errstate(invalid="ignore", divide="ignore"):
+    rateH = {f: np.where(den[f] > 0, num[f] / np.where(den[f] > 0, den[f], 1), np.nan) for f in RATE_FIELDS}
+    densH = popH / areaH
+    popChangeH = np.where(pop01H > 0, (pop25bH / np.where(pop01H > 0, pop01H, 1) - 1) * 100, np.nan)
+    popChange21H = np.where(pop21H > 0, (pop25cH / np.where(pop21H > 0, pop21H, 1) - 1) * 100, np.nan)
+log(f"hex pop sum = {popH.sum():,.0f}")
+
+
+def provval(field, src=SP, fallback=None):
+    out = np.full(N, np.nan)
+    for i in range(N):
+        d = src.get(HPROV[i]) or {}
+        v = d.get(field)
+        if v is None and fallback:
+            v = (fallback.get(HPROV[i]) or {}).get(field)
+        if v is not None:
+            out[i] = v
+    return out
+
+
+unempH = provval("unemp")
+lifeExpH = provval("lifeExp")
+tertiaryH = provval("tertiary")
+gdpPcH = provval("gdpPc", EP)
+motherAgeH = provval("motherAge")
+# foreign overnight stays per inhabitant (province, hotels + tourist apartments)
+GUIRI_P = {}
+for p, d in EP.items():
+    fn = (d.get("hotelNights") or 0) * (d.get("hotelForeignSh") or 0) + (d.get("aptNights") or 0) * (d.get("aptForeignSh") or 0)
+    if PROVPOP.get(p):
+        GUIRI_P[p] = fn / PROVPOP[p]
+guiriH = np.array([GUIRI_P.get(p, np.nan) for p in HPROV])
+
+# ------------------------------------------------------------------ point counts per hex
+cnt = {L: hex_count("osm:" + L) for L in OSM_COUNT_LAYERS}
+mwH = hex_count("osm:powerplants", [x if x is not None else 0 for x in mwv])
+solarMwH = hex_count("osm:solarFarms", [it[3] if len(it) > 3 and it[3] is not None else 0 for it in OSMP["solarFarms"]])
+quakesH = hex_count("clim:quakes")
+fireHaH = hex_count("clim:fires", [it[3] for it in CLP["fires"]])
+uniPartsH = hex_count("cult:unescoParts")
+unescoH = hex_count("cult:unesco")
+fiestasH = hex_count("cult:fiestas")
+log(f"quakes on land hexes: {int(quakesH.sum())}; fire ha on hexes: {fireHaH.sum():,.0f}")
+
+
+def pooled_rate(count, pop, per=1e4, minpop=300):
+    out = np.full(N, np.nan)
+    for i in range(N):
+        if pop[i] >= minpop:
+            out[i] = count[i] / pop[i] * per
+        else:
+            idx = [i] + NEI[i]
+            pp = pop[idx].sum()
+            if pp >= minpop:
+                out[i] = count[idx].sum() / pp * per
+    return out
+
+
+barsPer10kH = pooled_rate(cnt["bars"], popH)
+churchesPer10kH = pooled_rate(cnt["churches"], popH)
+barChurchH = np.full(N, np.nan)
+for i in range(N):
+    b, c = cnt["bars"][i], cnt["churches"][i]
+    if b + c < 3 or c == 0:
+        idx = [i] + NEI[i]
+        b, c = cnt["bars"][idx].sum(), cnt["churches"][idx].sum()
+    if b + c >= 3 and c > 0:
+        barChurchH[i] = b / c
+roundH = cnt["roundabouts"] / areaH * 100
+
+
+# nearest Mercadona (projected post-inset metres, brute force)
+def nearest_km(px, py, layer):
+    a = pts_xy(OSMP[layer])
+    mx, my = geo.project(a[:, 0], a[:, 1])
+    out = np.empty(len(px))
+    for s in range(0, len(px), 500):
+        dx = px[s:s + 500, None] - mx[None, :]
+        dy = py[s:s + 500, None] - my[None, :]
+        out[s:s + 500] = np.sqrt((dx * dx + dy * dy).min(1)) / 1000
+    return out
+
+
+mercKmH = nearest_km(HX, HY, "mercadona")
+lidlKmH = nearest_km(HX, HY, "lidl")
+
+# ------------------------------------------------------------------ climate lattice -> hexes (IDW in lon/lat, pre-inset)
+CG = CLP["climateGrid"]
+cg_f = clim["points"]["climateGrid"]["fields"]
+cga = np.array([[it[0], it[1]] for it in CG], float)
+
+
+def idw(field, k=4, lon=HLON, lat=HLAT):
+    j = cg_f.index(field) + 2  # items are [lon, lat, name, ...]
+    vals = np.array([np.nan if it[j] is None else it[j] for it in CG], float)
+    m = np.isfinite(vals)
+    if m.sum() < 10:
+        return None
+    plon, plat, pv = cga[m, 0], cga[m, 1], vals[m]
+    out = np.empty(len(lon))
+    for s in range(0, len(lon), 500):
+        la = lat[s:s + 500, None]
+        dx = (lon[s:s + 500, None] - plon[None, :]) * np.cos(np.radians(la))
+        dy = la - plat[None, :]
+        d = np.sqrt(dx * dx + dy * dy)
+        nn = np.argsort(d, 1)[:, :k]
+        dn = np.take_along_axis(d, nn, 1)
+        w = 1.0 / (dn + 0.01) ** 2
+        out[s:s + 500] = (w * pv[nn]).sum(1) / w.sum(1)
+    return out
+
+
+CLIM = {}
+for f in ("tmaxJul", "tminJan", "precipYear", "hotDays", "frostDays"):
+    CLIM[f] = idw(f)
+# sunshine: Open-Meteo pattern calibrated with AEMET station normals (work/scripts/climate/calibrate_sun.py)
+SUN = json.load(open(os.path.join(OUT, "sun.json"))) if os.path.exists(os.path.join(OUT, "sun.json")) else None
+if SUN:
+    _sp = np.array(SUN["points"], float)
+    _sx, _sy, _sv = _sp[:, 0], _sp[:, 1], _sp[:, 2]
+    CLIM["sunHours"] = np.empty(len(HLON))
+    for s in range(0, len(HLON), 500):
+        la = HLAT[s:s + 500, None]
+        dx = (HLON[s:s + 500, None] - _sx[None, :]) * np.cos(np.radians(la))
+        dy = la - _sy[None, :]
+        d = np.sqrt(dx * dx + dy * dy)
+        nn = np.argsort(d, 1)[:, :4]
+        w = 1.0 / (np.take_along_axis(d, nn, 1) + 0.01) ** 2
+        CLIM["sunHours"][s:s + 500] = (w * _sv[nn]).sum(1) / w.sum(1)
+    log(f"climate IDW done; sun hours from {SUN['method']} ({len(_sp)} points, LOO MAE {SUN['loo_mae_h']})")
+else:
+    log("climate IDW done; no out/sun.json -> sun-hours lens DROPPED, joy uses dryness")
+# a gridded pattern (Open-Meteo ERA5 or NASA POWER) calibrated with AEMET, else AEMET stations interpolated on their own
+SUN_PAT = bool(SUN) and SUN.get("best") in ("om_x_ratiofield", "pattern_linear")
+SUN_OM = SUN_PAT and SUN.get("pattern", "om") == "om"
+SUN_PW = SUN_PAT and SUN.get("pattern") == "power"
+SUN_PSRC = "ERA5 (Open-Meteo 2023)" if SUN_OM else "satélite NASA POWER (CERES, celdas de 1°)" if SUN_PW else ""
+SUN_HOW = (f"{SUN_PSRC} calibrado con normales AEMET 1991-2020" if SUN_PAT
+           else f"normales AEMET 1991-2020 de {SUN['stations']} estaciones, interpoladas" if SUN else "")
+
+# per-municipality climate & elevation from its main hex
+for c in CODES:
+    h = MAINHEX[c]
+    for f in CLIM:
+        MT[c][f] = float(CLIM[f][h])
+    MT[c]["elev"] = G["elev"][h]
+    MT[c]["hex"] = h
+mx_, my_ = np.array([MUN[c]["x"] for c in CODES], float), np.array([MUN[c]["y"] for c in CODES], float)
+mk = nearest_km(mx_, my_, "mercadona")
+for c, v in zip(CODES, mk):
+    MT[c]["mercadonaKm"] = 0.0 if MT[c].get("mercadona") else float(v)
+
+# ------------------------------------------------------------------ yields
+COVER = grid["enums"]["cover"]
+cover = np.array(G["cover"])
+coverShare = np.array([s if s is not None else 0 for s in G["coverShare"]], float)
+clc = np.array([c if c is not None else 0 for c in G["clc"]])
+coast = np.array(G["coast"])
+FARM = {COVER.index(k) for k in ("cultivo", "olivar y viñedo", "dehesa", "pradera")}
+farm = np.array([coverShare[i] if cover[i] in FARM else 0.0 for i in range(N)])
+precip = np.nan_to_num(CLIM["precipYear"], nan=0)
+fishing = coast * (1 + cnt["ports"] + cnt["marinas"])
+food = 0.5 * comp_score(farm) + 0.25 * comp_score(precip) + 0.25 * comp_score(fishing)
+
+provShare = np.array([popH[i] / PROVPOP[HPROV[i]] if PROVPOP.get(HPROV[i]) else 0 for i in range(N)])
+indGva = np.array([(EP.get(HPROV[i]) or {}).get("gva", 0) * (EP.get(HPROV[i]) or {}).get("gvaSh_ind", 0) for i in range(N)]) * provShare
+prod = 0.5 * comp_score(indGva) + 0.2 * comp_score(mwH) + 0.15 * comp_score(cnt["mines"]) + 0.15 * comp_score(cnt["windTurbines"])
+
+gdpH = np.array([(EP.get(HPROV[i]) or {}).get("gdp", 0) for i in range(N)]) * provShare  # M€
+gold = comp_score(gdpH)
+rdH = np.array([(EC.get(HCCAA[i]) or {}).get("rd_pct_gdp", 0) for i in range(N)]) / 100 * gdpH
+sci = 0.6 * comp_score(cnt["universities"]) + 0.4 * comp_score(rdH)
+cult_s = 0.3 * comp_score(uniPartsH + 3 * unescoH) + 0.3 * comp_score(cntH["bic"]) + 0.2 * comp_score(cnt["museums"]) + 0.2 * comp_score(cnt["castles"])
+faith_s = comp_score(cnt["churches"] + 5 * cnt["cathedrals"] + 2 * cnt["monasteries"])
+
+# tourist nights per hex: municipal tourist points + province remainder spread by population
+nightsH = cntH["hotelNights"] + cntH["aptNights"]
+pt_nights_prov = defaultdict(float)
+non_pt_pop = defaultdict(float)
+for c in CODES:
+    t = MT[c]
+    if t.get("hotelNights") is not None or t.get("aptNights") is not None:
+        pt_nights_prov[MUN[c]["prov"]] += (t.get("hotelNights") or 0) + (t.get("aptNights") or 0)
+    elif t.get("pop"):
+        non_pt_pop[MUN[c]["prov"]] += t["pop"]
+rem = {p: max(0.0, (d.get("hotelNights") or 0) + (d.get("aptNights") or 0) - pt_nights_prov[p]) for p, d in EP.items()}
+for c in CODES:
+    t = MT[c]
+    if t.get("hotelNights") is None and t.get("aptNights") is None and t.get("pop") and non_pt_pop[MUN[c]["prov"]]:
+        share = rem.get(MUN[c]["prov"], 0) * t["pop"] / non_pt_pop[MUN[c]["prov"]]
+        for h, w in W[c]:
+            nightsH[h] += w * share
+tour = 0.6 * comp_score(nightsH) + 0.4 * comp_score(cnt["beaches"])
+sunny = CLIM["sunHours"] if SUN else np.where(precip > 0, 1.0 / np.maximum(precip, 1), 0)
+joy = 0.5 * comp_score(np.nan_to_num(barsPer10kH) * (cnt["bars"] > 0)) + 0.2 * comp_score(cnt["bars"]) + 0.1 * comp_score(fiestasH) + 0.2 * comp_score(sunny)
+Y = {"food": to_yield(food), "prod": to_yield(prod), "gold": to_yield(gold), "sci": to_yield(sci),
+     "cult": to_yield(cult_s), "faith": to_yield(faith_s), "tour": to_yield(tour), "joy": to_yield(joy)}
+for k, v in Y.items():
+    log(f"yield {k}: mean {v.mean():.2f}, 0s {int((v == 0).sum())}, 12s {int((v == 12).sum())}")
+_yall = np.concatenate(list(Y.values()))
+_ysh = lambda lo, hi: fmt(((_yall >= lo) & (_yall <= hi)).mean() * 100)  # noqa: E731
+HOW_YIELDS = {
+    "escala": "Cada rendimiento es un entero 0-12. Se combinan componentes en percentiles (0 si el hexágono no tiene nada) y la mezcla se pasa a percentil p; "
+              f"rendimiento = round(12·p^1,6). Sumando los ocho rendimientos de todos los hexágonos, el {_ysh(0, 0)} % vale 0, el {_ysh(1, 5)} % "
+              f"queda entre 1 y 5, el {_ysh(6, 9)} % entre 6 y 9 y el {_ysh(10, 12)} % llega a 10-12.",
+    "food": "Comida = 50 % cuota del uso agrario dominante (cultivo, olivar/viñedo, dehesa, pradera; CORINE 2018) + 25 % precipitación anual (E-OBS/ERA5) + 25 % pesca (hexágono costero + puertos y puertos deportivos OSM).",
+    "prod": "Producción = 50 % VAB industrial provincial (Eurostat 2023) repartido por población + 20 % MW de centrales eléctricas (OSM) + 15 % minas y canteras (OSM) + 15 % aerogeneradores (OSM).",
+    "gold": "Oro = PIB provincial 2024 (INE Contabilidad Regional) repartido entre hexágonos según su población.",
+    "sci": "Ciencia = 60 % universidades/centros universitarios (OSM) + 40 % gasto en I+D estimado (% PIB de la CCAA × PIB del hexágono; Eurostat/INE 2024).",
+    "cult": "Cultura = 30 % Patrimonio Mundial UNESCO (bienes y componentes, Wikidata) + 30 % BIC (Wikidata, repartidos por área municipal) + 20 % museos + 20 % castillos (OSM).",
+    "faith": "Fe = iglesias y ermitas + 5 × catedrales + 2 × monasterios (OSM).",
+    "tour": "Turismo = 60 % pernoctaciones hoteleras y en apartamentos turísticos 2025 (INE EOH/EOAP: puntos turísticos + resto provincial repartido por población) + 40 % playas (OSM).",
+    "joy": "Alegría = 50 % bares por 10.000 hab + 20 % número de bares (OSM) + 10 % Fiestas de Interés Turístico Internacional + 20 % " + (f"horas de sol al año ({SUN_HOW})." if SUN else "'sol' (aproximado como poca lluvia: no hay horas de sol nacionales fiables)."),
+}
+
+# ------------------------------------------------------------------ resources
+RES = ["vino", "aceite", "jamón", "pesca", "naranjas", "eólica", "solar", "nuclear", "mina", "puerto", "aeropuerto", "castillo"]
+RI = {k: i for i, k in enumerate(RES)}
+res = [None] * N
+RES_RULES = {
+    "nuclear": "Central nuclear en servicio (OSM, con potencia registrada)",
+    "aeropuerto": "Aeropuerto con código IATA (OSM)",
+    "puerto": "Puerto comercial/ferry (OSM)",
+    "vino": "Localidad de referencia de una DO/DOCa, o viñedo dominante (CORINE 221) a < 40 km de una",
+    "jamón": "Localidad DOP/IGP de jamón, o dehesa dominante (CORINE 244, ≥ 40 %)",
+    "mina": "≥ 1 pozo minero o ≥ 5 canteras (OSM). El umbral subió de 3 a 5 canteras porque la mina se comía el mapa",
+    "eólica": "≥ 10 aerogeneradores (OSM)",
+    "solar": "≥ 20 MW o ≥ 3 plantas solares (OSM)",
+    "naranjas": "Frutales dominantes (CORINE 222, que no separa cítricos de otros frutales) en la Comunitat Valenciana o Murcia: tierra de naranjos, aunque no todos lo sean",
+    "aceite": "Olivar dominante (CORINE 223)",
+    "pesca": "Hexágono costero con puerto pesquero o puerto deportivo/pesquero (OSM)",
+    "castillo": "≥ 3 castillos (OSM)",
+}
+nuke = np.zeros(N, bool)
+for it, h in zip(OSMP["powerplants"], PHEX["osm:powerplants"]):
+    if h >= 0 and it[3] == "nuclear" and it[4]:
+        nuke[h] = True
+airp = np.zeros(N, bool)
+for it, h in zip(OSMP["airports"], PHEX["osm:airports"]):
+    if h >= 0 and it[3]:
+        airp[h] = True
+portc = np.zeros(N, bool)
+fishp = np.zeros(N, bool)
+for it, h in zip(OSMP["ports"], PHEX["osm:ports"]):
+    if h >= 0:
+        if it[3] in ("fishing",):
+            fishp[h] = True
+        elif it[3] not in ("marina", "shipyard"):
+            portc[h] = True
+do_hex = [h for h in PHEX["cult:doWine"] if h >= 0]
+jam_hex = set(h for h in PHEX["cult:doJamon"] if h >= 0)
+do_xy = np.array([[HX[h], HY[h]] for h in do_hex]) if do_hex else np.zeros((0, 2))
+pozos = np.zeros(N)
+for it, h in zip(OSMP["mines"], PHEX["osm:mines"]):
+    if h >= 0 and it[3] == "pozo minero":
+        pozos[h] += 1
+canteras = cnt["mines"] - pozos
+QUARRY_MIN = 5  # with 3 quarries "mina" took 648 hexes, more than any other resource
+VALMUR = {"03", "12", "46", "30"}
+for i in range(N):
+    near_do = len(do_xy) and np.min(np.hypot(do_xy[:, 0] - HX[i], do_xy[:, 1] - HY[i])) < 40000
+    rules = [
+        ("nuclear", nuke[i]), ("aeropuerto", airp[i]), ("puerto", portc[i]),
+        ("vino", i in set(do_hex) or (clc[i] == 221 and near_do)),
+        ("jamón", i in jam_hex or (clc[i] == 244 and coverShare[i] >= 0.4)),
+        ("mina", pozos[i] >= 1 or canteras[i] >= QUARRY_MIN),
+        ("eólica", cnt["windTurbines"][i] >= 10),
+        ("solar", solarMwH[i] >= 20 or cnt["solarFarms"][i] >= 3),
+        ("naranjas", clc[i] == 222 and HPROV[i] in VALMUR),
+        ("aceite", clc[i] == 223),
+        ("pesca", coast[i] and (fishp[i] or cnt["marinas"][i] >= 1)),
+        ("castillo", cnt["castles"][i] >= 3),
+    ]
+    for k, ok in rules:
+        if ok:
+            res[i] = RI[k]
+            break
+RES_COUNTS = {k: 0 for k in RES}
+RES_COUNTS.update(Counter(RES[r] for r in res if r is not None))
+log("resources:", RES_COUNTS)
+log("mina diag: hexes with >=1 pozo", int((pozos >= 1).sum()), "| canteras>=k:", {k: int((canteras >= k).sum()) for k in (3, 4, 5, 6, 8)})
+
+# ------------------------------------------------------------------ cities
+CAPS_PROV = ['28079', '08019', '46250', '41091', '50297', '29067', '30030', '07040', '35016', '48020', '03014', '14021',
+             '47186', '01059', '15030', '18087', '33044', '38038', '31201', '04013', '20069', '09059', '02003', '39075',
+             '12040', '26089', '06015', '37274', '21041', '25120', '43148', '24089', '11012', '23050', '32054', '17079',
+             '27028', '10037', '19130', '45168', '36038', '34120', '13034', '49275', '05019', '16078', '22125', '40194',
+             '42173', '44216', '51001', '52001']
+CAPS_CCAA = {'41091', '50297', '33044', '07040', '35016', '38038', '39075', '47186', '45168', '08019', '46250', '06083',
+             '15078', '30030', '31201', '01059', '26089', '51001', '52001'}
+city_codes = sorted({c for c in CODES if (mpop(c) or 0) >= 20000} | set(CAPS_PROV) | set(CAPS_CCAA),
+                    key=lambda c: (-(mpop(c) or 0), c))  # code breaks ties: set order changes between runs
+log(f"cities: {len(city_codes)}")
+
+
+def center_ll(c):
+    d = CM.get(c) or {}
+    if d.get("wd_lon") is not None:
+        return d["wd_lon"], d["wd_lat"], "wikidata"
+    return MUN[c]["lon"], MUN[c]["lat"], "repr"
+
+
+cityHex = {}
+hexCity = [None] * N
+for c in city_codes:
+    lon, lat, _ = center_ll(c)
+    h = geo.lonlat_to_hex(lon, lat, snap_km=8)
+    if h is None or (h not in [x for x, _ in W[c]] and MUN[c]["prov"] != HPROV[h]):
+        h = MAINHEX[c]
+    cand = [h] + [x for x, _ in sorted(W[c], key=lambda t: -t[1]) if x != h]
+    chosen = next((x for x in cand if hexCity[x] is None), None)
+    if chosen is None:
+        for k in (1, 2):
+            free = [x for x in ring(h, k) if hexCity[x] is None]
+            if free:
+                chosen = min(free, key=lambda x: math.hypot(HX[x] - HX[h], HY[x] - HY[h]))
+                break
+    if chosen is None:
+        chosen = h
+    cityHex[c] = chosen
+    if hexCity[chosen] is None:
+        hexCity[chosen] = c
+log(f"cities with own hex: {sum(1 for x in hexCity if x)}/{len(city_codes)}")
+
+# cities: climate and elevation from the city hex, not from the hex holding most of the term (often the mountains:
+# Nerja's main hex is in the Sierra de Almijara). The altitude epithet prefers Wikidata's elevation of the town (P2044).
+_elev_src = Counter()
+for c in city_codes:
+    h = cityHex[c]
+    for f in CLIM:
+        MT[c][f] = float(CLIM[f][h])
+    MT[c]["elev"] = G["elev"][h]
+    MT[c]["hex"] = h
+    cand = [e for e in wd_best(WD_ELEV.get(c, {})) if -50 <= e <= 3000]
+    e = min(cand, key=lambda x: abs(x - G["elev"][h])) if cand else None  # several values: the one closest to the city hex
+    if e is not None and abs(e - G["elev"][h]) > 600:
+        # a coastal town far below its mountainous hex is normal (Nerja); a town far above its hex is a Wikidata slip
+        log(f"  elev: {MUN[c]['name']} Wikidata {e:.0f} m vs city hex {G['elev'][h]:.0f} m" + (" -> rejected" if e > G["elev"][h] else ""))
+        if e > G["elev"][h]:
+            e = None
+    if e is not None:
+        MT[c]["elevCity"], MT[c]["elevCitySrc"] = e, "wd"
+    else:
+        MT[c]["elevCity"], MT[c]["elevCitySrc"] = G["elev"][h], "hex"
+    _elev_src[MT[c]["elevCitySrc"]] += 1
+log("city elevation source:", dict(_elev_src))
+
+# ------------------------------------------------------------------ wonders
+WONDERS = []
+hexWonder = [None] * N
+muni_of = {}  # layer index -> muni
+
+
+def place_wonder(h, alt=()):
+    if h is None or h < 0:
+        return None
+    for x in [h] + list(alt):
+        if x is not None and x >= 0 and hexWonder[x] is None:
+            return x
+    for k in (1, 2, 3):
+        free = [x for x in ring(h, k) if hexWonder[x] is None]
+        if free:
+            return min(free, key=lambda x: math.hypot(HX[x] - HX[h], HY[x] - HY[h]))
+    return h
+
+
+def add_wonder(wid, name, kind, h, muni, rule, stat, source, alt=()):
+    hh = place_wonder(h, alt)
+    if hh is None:
+        log("wonder without hex dropped:", name)
+        return None
+    city = muni if muni in cityHex else None
+    w = {"id": wid, "name": name, "kind": kind, "hex": int(hh), "x": int(HX[hh]), "y": int(HY[hh]), "city": city,
+         "rule": rule, "stat": stat, "source": source}
+    WONDERS.append(w)
+    hexWonder[hh] = wid
+    return w
+
+
+def km(lon1, lat1, lon2, lat2):
+    dx = (lon1 - lon2) * math.cos(math.radians((lat1 + lat2) / 2)) * 111.32
+    dy = (lat1 - lat2) * 110.57
+    return math.hypot(dx, dy)
+
+
+un_items = CP["unesco"]
+tv_items = CP["topVisited"]
+np_items = CP["nationalParks"]
+tv_merged = set()
+np_merged = set()
+parts_by_site = defaultdict(list)
+for it, h in zip(CP["unescoParts"], PHEX["cult:unescoParts"]):
+    if h >= 0:
+        parts_by_site[it[3]].append(h)
+for k, (it, h) in enumerate(zip(un_items, PHEX["cult:unesco"])):
+    lon, lat, name, typ, year, whs = it[:6]
+    # the city view prints "stat · rule": stat = the visitor figure (if any), rule = the UNESCO listing, never both twice
+    unesco_txt = f"Patrimonio Mundial UNESCO desde {year}" + (" (bien mixto)" if typ == "mixto" else "")
+    stat, rule, merged = unesco_txt, "", None
+    for j, tv in enumerate(tv_items):
+        if tv[3] and km(lon, lat, tv[0], tv[1]) < 1.0:
+            stat = ("" if tv[2] == name else f"{tv[2]}: ") + f"{fmtM(tv[3])} visitantes ({tv[4]})"
+            rule, merged = unesco_txt, "memoria oficial"
+            tv_merged.add(j)
+            break
+    if typ in ("natural", "mixto"):
+        for j, p in enumerate(np_items):
+            if km(lon, lat, p[0], p[1]) < 15:
+                stat = ("" if p[2] == name else f"{p[2]}: ") + f"{fmtM(p[3])} visitantes ({p[4]}, OAPN)"
+                rule, merged = unesco_txt, "OAPN"
+                np_merged.add(j)
+                break
+    kind = "natural" if typ in ("natural", "mixto") else "cultural"
+    add_wonder(f"w_unesco_{whs}", name, kind, int(h), PMUNI["cult:unesco"][k], rule, stat,
+               "Wikidata (P757) / UNESCO" + (f" + {merged}" if merged else ""),
+               alt=parts_by_site.get(whs, []))
+for j, (it, h) in enumerate(zip(np_items, PHEX["cult:nationalParks"])):
+    if j in np_merged:
+        continue
+    add_wonder("w_pn_" + str(j), it[2], "natural", int(h), PMUNI["cult:nationalParks"][j],
+               f"Parque Nacional (declarado {it[5]}) · nº {j + 1} de 16 en visitantes", f"{fmtM(it[3])} visitantes ({it[4]})",
+               "OAPN, Visitantes a los Parques Nacionales 2025")
+for j, (it, h) in enumerate(zip(tv_items, PHEX["cult:topVisited"])):
+    if j in tv_merged:
+        continue
+    vis = it[3]
+    if not vis:  # no visitor figure: skip if it is already inside a UNESCO wonder (site point or component)
+        near = [u for u in un_items if km(it[0], it[1], u[0], u[1]) < 3.0] + \
+               [u for u in CP["unescoParts"] if km(it[0], it[1], u[0], u[1]) < 1.0]
+        if near:
+            log(f"topVisited without figure covered by UNESCO, skipped: {it[2]}")
+            continue
+    kind = "moderna" if it[5] == "moderna" else "cultural"
+    add_wonder("w_top_" + str(j), it[2], kind, int(h), PMUNI["cult:topVisited"][j],
+               "Entre los monumentos/museos más visitados de España" if vis else "Icono muy visitado (lista curada)",
+               f"{fmtM(vis)} visitantes ({it[4]})" if vis else "Sin recuento oficial de visitantes", it[6] if len(it) > 6 else "curado")
+
+
+def aforo(it, noun=""):
+    """LaLiga capacity text. culture.json notes: the Camp Nou reopened in Nov 2025 with partial capacity and its
+    Wikidata capacity (P1083) is the planned one."""
+    n = fmt(it[4]) + (f" {noun}" if noun else "")
+    if "Camp Nou" in it[3]:
+        return n + (" previstas" if noun else " previstos") + "; en obras, aforo parcial en 2025-26"
+    return n
+
+
+for j, (it, h) in enumerate(zip(CP["laliga"], PHEX["cult:laliga"])):
+    if it[4] and it[4] >= 50000:
+        add_wonder("w_estadio_" + str(j), it[3], "moderna", int(h), PMUNI["cult:laliga"][j],
+                   "Estadio de LaLiga 2025-26 con aforo ≥ 50.000", f"Aforo {aforo(it)} · {it[2]}", "Wikidata (P1083)")
+for j, (it, h) in enumerate(zip(CP["memeSpots"], PHEX["cult:memeSpots"])):
+    add_wonder("w_meme_" + str(j), it[2], "meme", int(h), PMUNI["cult:memeSpots"][j],
+               "Maravilla meme (lugar real, lista curada)", it[3], "Curado (TAIFAS)")
+log(f"wonders: {len(WONDERS)} ({dict(Counter(w['kind'] for w in WONDERS))}); merged topVisited {len(tv_merged)}, parks {len(np_merged)}")
+wonders_by_city = defaultdict(list)
+for w in WONDERS:
+    if w["city"]:
+        wonders_by_city[w["city"]].append(w["id"])
+
+# ------------------------------------------------------------------ city details
+NAT_BIZ = {k[6:]: v for k, v in ENAT.items() if k.startswith("bizSh_")}
+BIZ_LABELS = {"ind": "Industria", "constr": "Construcción", "comtrhost": "Comercio, transporte y hostelería",
+              "ict": "Información y comunicaciones", "fin": "Finanzas y seguros", "inmo": "Inmobiliarias",
+              "prof": "Profesionales y técnicas", "edusan": "Educación, sanidad y servicios sociales",
+              "otros": "Otros servicios personales", "serv": "Resto de servicios"}
+GVA_LABELS = {"agri": "Agricultura, ganadería y pesca", "ind": "Industria", "constr": "Construcción",
+              "trade": "Comercio, transporte, hostelería e info.", "biz": "Finanzas, inmobiliarias y profesionales",
+              "pub": "AAPP, educación, sanidad y ocio"}
+# municipality-level containment of special points
+airport_city = {}
+for j, (it, c) in enumerate(zip(OSMP["airports"], PMUNI["osm:airports"])):
+    if not it[3]:
+        continue
+    if c in cityHex:
+        airport_city.setdefault(c, []).append((it[2], it[3], 0.0))
+        continue
+    best = None
+    for cc in city_codes:
+        lon, lat, _ = center_ll(cc)
+        d = km(it[0], it[1], lon, lat)
+        if d < 25 and (best is None or (mpop(cc) or 0) > (mpop(best[0]) or 0)):
+            best = (cc, d)
+    if best:
+        airport_city.setdefault(best[0], []).append((it[2], it[3], best[1]))
+ports_city = defaultdict(list)
+for it, c in zip(OSMP["ports"], PMUNI["osm:ports"]):
+    if c and it[3] not in ("marina", "shipyard"):
+        ports_city[c].append(it)
+mil_city = Counter(c for it, c in zip(OSMP["military"], PMUNI["osm:military"]) if c and it[3] in ("barracks", "base", "airfield", "naval_base", "office", "military"))
+liga_city = defaultdict(list)
+for it, c in zip(CP["laliga"], PMUNI["cult:laliga"]):
+    if c:
+        liga_city[c].append(it)
+for c in liga_city:  # the biggest stadium in town (a provisional venue does not count as the club's home)
+    liga_city[c].sort(key=lambda it: ("provisional" in it[3].lower(), -(it[4] or 0)))
+unesco_city = defaultdict(list)
+for it, c in zip(un_items, PMUNI["cult:unesco"]):
+    if c:
+        unesco_city[c].append((it[2], it[3]))  # (name, cultural|natural|mixto)
+cath_city = defaultdict(list)
+_CATH = re.compile(r"catedral|katedral|\bseu\b|\bseo\b", re.I)  # OSM also tags basilicas/parishes/ermitas as cathedrals
+for it, c in zip(OSMP["cathedrals"], PMUNI["osm:cathedrals"]):
+    if c and it[2] and _CATH.search(it[2]):
+        cath_city[c].append(it[2])
+_SECOND = ("rtodox", "nglican", "vang", "astrense", "Redentor", "Rumana", "Griega", "Parr")
+for c in cath_city:  # main (Catholic see) cathedral first
+    cath_city[c].sort(key=lambda n: (any(s in n for s in _SECOND), not n.lower().startswith(("catedral", "seu", "seo", "catedral"))))
+
+
+def _norm(s):
+    s = unicodedata.normalize("NFD", str(s).lower())
+    return "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+
+
+_ART = re.compile(r"^(?:(?:el|la|los|las|els|les|es|sa|ses|a|o|os|as)\s+|l')", re.I)
+def names_city(text, c):
+    """does text mention municipality c by name (any of its official forms, without leading article)?"""
+    t = _norm(text)
+    aliases = {_norm(_ART.sub("", p.strip())) for p in MUN[c]["name"].split("/") if len(p.strip()) >= 4}
+    return any(re.search(r"\b" + re.escape(a) + r"\b", t) for a in aliases)
+
+
+_PORT_OP = re.compile(r"terminal|\bapm\b|noatum|marina|varadero|nautic|club", re.I)
+for c in list(ports_city):
+    # a port named after another of the cities belongs to that city (Pontevedra's OSM "Porto de Marín")
+    keep = [it for it in ports_city[c] if names_city(it[2], c) or not any(names_city(it[2], o) for o in city_codes if o != c)]
+    # proper "Puerto/Port/Porto de ..." first; terminal operators and marinas last
+    keep.sort(key=lambda it: (bool(_PORT_OP.search(str(it[2]))), not str(it[2]).lower().startswith(("puerto", "port")), str(it[2])))
+    if keep:
+        ports_city[c] = keep
+    else:
+        del ports_city[c]
+PORT_CAT = {"container": "contenedores", "fishing": "pesquero", "ferry": "ferris", "cargo": "mercancías", "tanker": "petroleros",
+            "roro": "ro-ro"}
+
+# ranking metrics among cities
+CITY_METRICS = {  # rankings are among the cities only, hence "la ciudad más ..."
+    "barsPer10k": ("Tierra de tapeo: {v} bares en OSM por cada 10.000 habitantes", "La ciudad más tapeadora: {v} bares en OSM por cada 10.000 habitantes", 1, True),
+    "touristNightsPc": ("Imán de turistas: {v} pernoctaciones turísticas por habitante", "La ciudad más turística: {v} pernoctaciones por habitante", 1, True),
+    "incomePerson": ("Bolsillo holgado: {v} € de renta neta por persona", "La ciudad más pudiente: {v} € de renta neta por persona", 0, True),
+    "age65": ("Club de la petanca: el {v} % tiene 65 años o más", "La ciudad más veterana: el {v} % tiene 65 años o más", 1, True),
+    "under18": ("Cantera de chavales: el {v} % tiene menos de 18 años", "La ciudad más joven: el {v} % tiene menos de 18 años", 1, True),
+    "foreign": ("Babel local: el {v} % de su población es extranjera", "La ciudad más internacional: el {v} % de su población es extranjera", 1, True),
+    "popChange": ("En pleno estirón: {v} % más vecinos que en 2001", "La ciudad que más crece: {v} % más vecinos que en 2001", 0, True),
+    "tmaxJul": ("Sartén oficial: {v} °C de máxima media en julio", "La ciudad sartén: {v} °C de máxima media en julio, la que más", 1, True),
+    "tminJan": ("¡Abrígate! {v} °C de mínima media en enero", "La ciudad nevera: {v} °C de mínima media en enero, la que menos", 1, False),
+    "sunHours": ("Vitamina D de serie: {v} horas de sol al año", "La ciudad más soleada: {v} horas de sol al año", 0, True),
+    "precipYear": ("Paraguas obligatorio: {v} mm de lluvia al año", "La ciudad más pasada por agua: {v} mm de lluvia al año", 0, True),
+    "churchesPer10k": ("Fe a raudales: {v} templos en OSM por cada 10.000 habitantes", "La ciudad más devota: {v} templos en OSM por cada 10.000 habitantes", 1, True),
+    "roundaboutsPer100km2": ("Rotondismo militante: {v} rotondas en OSM por 100 km²", "La ciudad reina de las rotondas: {v} rotondas en OSM por 100 km²", 0, True),
+    "elevCity": ("Mirador de España: {v} m {u}", "La ciudad más alta: {v} m {u}", 0, True),
+    "dens": ("Lata de sardinas: {v} hab/km²", "La ciudad más apretada: {v} hab/km²", 0, True),
+}
+ELEV_UNIT = {"wd": "sobre el nivel del mar (Wikidata)", "hex": "de altitud media de su hexágono"}
+city_pct = {}
+city_rank1 = {}
+for mkey, (_, _, _, hi) in CITY_METRICS.items():
+    vals = np.array([MT[c].get(mkey, np.nan) if MT[c].get(mkey) is not None else np.nan for c in city_codes], float)
+    if mkey == "touristNightsPc":
+        vals = np.where(np.isfinite(vals), vals, np.nan)
+    p = pctrank(vals if hi else -vals)
+    city_pct[mkey] = dict(zip(city_codes, p))
+    m = np.isfinite(vals)
+    if m.any():
+        idx = int(np.nanargmax(vals) if hi else np.nanargmin(vals))
+        city_rank1[mkey] = city_codes[idx]
+CITY_FIXED = {
+    "28079": "Capital del Reino y del Kilómetro 0: {pop} vecinos y {bars} bares en OSM",
+    "08019": "La de Gaudí: {pop} vecinos en {area} km² ({dens} hab/km²)",
+    "46250": "Capital de la paella: {pop} vecinos y {bars} bares en OSM",
+    "41091": "La sartén con azahar: {tmax} °C de máxima media en julio",
+    "50297": "La del cierzo y el Ebro: {pop} vecinos a medio camino de todo",
+    "29067": "Capital de la Costa del Sol: {nights} pernoctaciones turísticas al año",
+    "51001": "Ciudad autónoma a un ferry de distancia: {pop} vecinos",
+    "52001": "Ciudad autónoma en el norte de África: {pop} vecinos",
+    "44216": "Sí, Teruel existe: {pop} vecinos y {age65} % de 65 años o más",
+    "42173": "Capital de la España vaciada: su provincia tiene {pdens} hab/km²",
+}
+
+
+def city_vars(c):
+    t = MT[c]
+    return {"pop": fmt(t.get("pop")), "bars": fmt(t.get("bars", 0)), "area": fmt(t.get("area", 0)), "dens": fmt(t.get("dens", 0)),
+            "tmax": fmt(t.get("tmaxJul"), 1), "nights": fmtM((t.get("hotelNights") or 0) + (t.get("aptNights") or 0)),
+            "age65": fmt(t.get("age65"), 1),
+            "pdens": fmt(PROVPOP[MUN[c]["prov"]] / max(1e-9, sum(MT[x].get("area") or 0 for x in CODES if MUN[x]["prov"] == MUN[c]["prov"])), 1)}
+
+
+def mval(c, k):
+    v = MT[c].get(k)
+    _, _, nd, _ = CITY_METRICS[k]
+    return fmt(v, nd)
+
+
+def mtext(c, k, which):
+    return CITY_METRICS[k][which].format(v=mval(c, k), u=ELEV_UNIT.get(MT[c].get("elevCitySrc"), ""))
+
+
+FIXED_FIRST = {"28079", "44216", "42173"}
+
+
+def fixed_ok(c):
+    # "Capital de la España vaciada" only while Soria itself is losing people (its province is; the city grew)
+    return c in CITY_FIXED and not (c == "42173" and (MT[c].get("popChange") or 0) >= 0)
+
+
+def epithet(c):
+    t = MT[c]
+    if c in FIXED_FIRST and fixed_ok(c):
+        return CITY_FIXED[c].format(**city_vars(c))
+    for mkey, cc in city_rank1.items():
+        if cc == c and t.get(mkey) is not None:
+            return mtext(c, mkey, 1)
+    if fixed_ok(c):
+        return CITY_FIXED[c].format(**city_vars(c))
+    best = None
+    for mkey in CITY_METRICS:
+        p = city_pct[mkey].get(c)
+        if p is not None and np.isfinite(p) and t.get(mkey) is not None and (best is None or p > best[1]):
+            best = (mkey, p)
+    if best and best[1] >= 0.9:  # same bar for every city: a big city with no standout metric gets no epithet
+        return mtext(c, best[0], 0)
+    return None
+
+
+# thresholds for districts (city distributions)
+def city_q(field, q):
+    v = [MT[c][field] for c in city_codes if MT[c].get(field) is not None]
+    return float(np.quantile(v, q)) if v else None
+
+
+Q_BARS = city_q("barsPer10k", 0.8)
+Q_TOUR = city_q("touristNightsPc", 0.6)
+Q_MUSE = 10
+
+
+def lq_biz(c, k):
+    t = MT[c]
+    sh = t.get("bizSh_" + k)
+    if sh is None or not NAT_BIZ.get(k):
+        return None, None
+    return sh, sh / NAT_BIZ[k]
+
+
+def districts(c):
+    t = MT[c]
+    p = MUN[c]["prov"]
+    ep = EP.get(p) or {}
+    out = []
+    if t.get("universities", 0) >= 3:
+        out.append({"key": "campus", "label": "Campus", "icon": "🎓", "reason": f"{fmt(t['universities'])} sedes universitarias en OSM"})
+    if ports_city.get(c):
+        it = ports_city[c][0]
+        cat = PORT_CAT.get(it[3], it[3]) if it[3] else None
+        out.append({"key": "puerto", "label": "Puerto", "icon": "⚓", "reason": f"{it[2]} (OSM{', ' + cat if cat else ''})"})
+    if airport_city.get(c):
+        nm, iata, d = airport_city[c][0]
+        out.append({"key": "aeropuerto", "label": "Aeropuerto", "icon": "✈️",
+                    "reason": f"{nm} ({iata})" + (f", a {fmt(d)} km del centro" if d >= 1 else "")})
+    sh, lq = lq_biz(c, "ind")
+    if lq is not None and lq >= 1.5:
+        out.append({"key": "industria", "label": "Zona Industrial", "icon": "🏭", "reason": f"{fmt(sh * 100, 1)} % de empresas industriales (LQ {fmt(lq, 2)}, DIRCE 2025)", "lq": rnd(lq, 2)})
+    elif lq is None and ep.get("gvaLq_ind", 0) >= 1.5:
+        out.append({"key": "industria", "label": "Zona Industrial", "icon": "🏭", "reason": f"La industria pesa {fmt(ep['gvaSh_ind'] * 100, 1)} % del VAB provincial (LQ {fmt(ep['gvaLq_ind'], 2)}, Eurostat 2023)", "lq": rnd(ep["gvaLq_ind"], 2)})
+    sh, lq = lq_biz(c, "fin")
+    if lq is not None and lq >= 1.3:
+        out.append({"key": "financiero", "label": "Distrito Financiero", "icon": "🏦", "reason": f"{fmt(sh * 100, 1)} % de empresas financieras y de seguros (LQ {fmt(lq, 2)}, DIRCE 2025)", "lq": rnd(lq, 2)})
+    sh, lq = lq_biz(c, "ict")
+    if lq is not None and lq >= 1.3:
+        out.append({"key": "tech", "label": "Barrio Tech", "icon": "💻", "reason": f"{fmt(sh * 100, 1)} % de empresas de información y comunicaciones (LQ {fmt(lq, 2)}, DIRCE 2025)", "lq": rnd(lq, 2)})
+    if t.get("touristNightsPc") is not None and Q_TOUR is not None and t["touristNightsPc"] >= Q_TOUR:
+        out.append({"key": "guirilandia", "label": "Zona Turística", "icon": "🧳", "reason": f"{fmt(t['touristNightsPc'], 1)} pernoctaciones turísticas por habitante (INE 2025)"})
+    if t.get("barsPer10k") is not None and Q_BARS is not None and t["barsPer10k"] >= Q_BARS and t.get("bars", 0) >= 20:
+        out.append({"key": "tapeo", "label": "Zona de Tapeo", "icon": "🍤", "reason": f"{fmt(t['bars'])} bares ({fmt(t['barsPer10k'], 1)} por 10.000 hab, OSM)"})
+    if mil_city.get(c):
+        out.append({"key": "cuartel", "label": "Cuartel", "icon": "🪖", "reason": plural(mil_city[c], "instalación militar", "instalaciones militares") + " en OSM"})
+    if liga_city.get(c):
+        it = liga_city[c][0]
+        out.append({"key": "estadio", "label": "Estadio", "icon": "🏟️", "reason": f"{it[2]} · {it[3]} ({aforo(it, 'plazas')})"})
+    un_cult = [n for n, typ in unesco_city.get(c, []) if typ not in ("natural", "mixto")]
+    un_nat = [n for n, typ in unesco_city.get(c, []) if typ in ("natural", "mixto")]
+    if un_cult:
+        out.append({"key": "historico", "label": "Centro Histórico", "icon": "🏛️", "reason": "Patrimonio Mundial: " + un_cult[0]})
+    elif t.get("bic", 0) >= 10:
+        out.append({"key": "historico", "label": "Centro Histórico", "icon": "🏛️", "reason": f"{fmt(t['bic'])} Bienes de Interés Cultural (Wikidata)"})
+    if un_nat:
+        out.append({"key": "paraje", "label": "Paraje Natural", "icon": "🏞️", "reason": "Patrimonio Mundial: " + un_nat[0]})
+    if cath_city.get(c):
+        out.append({"key": "catedral", "label": "Catedral", "icon": "⛪", "reason": cath_city[c][0] + " (OSM)"})
+    if t.get("museums", 0) >= Q_MUSE:
+        out.append({"key": "museos", "label": "Barrio de Museos", "icon": "🖼️", "reason": f"{fmt(t['museums'])} museos en OSM"})
+    if t.get("beaches", 0) >= 3:
+        out.append({"key": "playa", "label": "Paseo Marítimo", "icon": "🏖️", "reason": f"{fmt(t['beaches'])} playas con nombre en OSM"})
+    h = cityHex[c]
+    if cover[h] in FARM and ep.get("empLq_agri", 0) >= 1.5:
+        out.append({"key": "huerta", "label": "Huerta", "icon": "🥬", "reason": f"Empleo agrario provincial {fmt(ep['empLq_agri'], 1)}× la media (Eurostat 2023); uso del suelo: {COVER[cover[h]]}", "lq": rnd(ep["empLq_agri"], 2)})
+    if t.get("windTurbines", 0) >= 10:
+        out.append({"key": "molinos", "label": "Parque Eólico", "icon": "🌬️", "reason": f"{fmt(t['windTurbines'])} aerogeneradores en el término (OSM)"})
+    return out[:8]
+
+
+def citizens(c):
+    t = MT[c]
+    full = ["ind", "constr", "comtrhost", "ict", "fin", "inmo", "prof", "edusan", "otros"]
+    four = ["ind", "constr", "comtrhost", "serv"]
+    for keys in (full, four):
+        if all(t.get("bizSh_" + k) is not None for k in keys):
+            rows = [{"label": BIZ_LABELS[k], "share": rnd(t["bizSh_" + k], 4), "natShare": rnd(NAT_BIZ[k], 4),
+                     "lq": rnd(t["bizSh_" + k] / NAT_BIZ[k], 2)} for k in keys if NAT_BIZ.get(k)]
+            return rows, f"Empresas activas por actividad principal: {fmt(t.get('biz'))} empresas (INE DIRCE 2025) frente a la media de España"
+    p = MUN[c]["prov"]
+    ep = EP.get(p) or {}
+    rows = [{"label": GVA_LABELS[k], "share": rnd(ep["gvaSh_" + k], 4), "natShare": rnd(ENAT.get("gvaSh_" + k), 4),
+             "lq": rnd(ep.get("gvaLq_" + k), 2)} for k in GVA_LABELS if ep.get("gvaSh_" + k) is not None and ENAT.get("gvaSh_" + k)]
+    return rows, f"Sin desglose municipal publicado: VAB por rama de la provincia de {PROVN.get(p)} (Eurostat 2023)"
+
+
+def fun_facts(c):
+    t = MT[c]
+    out = []
+    if t.get("age65"):
+        q = 100 / t["age65"]
+        if abs(q - round(q)) <= 0.05:
+            lead, n = "1 de cada", round(q)
+        elif q >= 2 and t["age65"] >= 0.9 * 100 / math.floor(q):  # 31,1 % -> casi 1 de cada 3
+            lead, n = "Casi 1 de cada", math.floor(q)
+        else:  # "más de 1 de cada n" must stay true: 22,4 % -> más de 1 de cada 5
+            lead, n = "Más de 1 de cada", math.ceil(q - 0.05)
+        out.append(f"{lead} {n} vecinos tiene 65 años o más ({fmt(t['age65'], 1)} %, INE ADRH 2024).")
+    # OSM is a volunteer map, not a census: only quote bar ratios where the town looks reasonably mapped
+    if t.get("bars", 0) >= 20 and t.get("barsPer10k", 0) >= 5:
+        out.append(f"En OpenStreetMap figura un bar por cada {fmt(t['pop'] / t['bars'])} habitantes ({plural(t['bars'], 'bar mapeado', 'bares mapeados')}).")
+    if t.get("churches") and t.get("bars") and t["bars"] + t["churches"] >= 20:
+        r = t["bars"] / t["churches"]
+        verdict = "empate técnico" if round(r, 1) == 1 else "gana el bar" if r > 1 else "gana la iglesia"
+        out.append(f"Ratio bar/iglesia en OSM: {fmt(r, 1)} ({verdict}).")
+    if t.get("popChange") is not None:
+        pc = t["popChange"]
+        out.append(f"{'Ha ganado' if pc >= 0 else 'Ha perdido'} un {fmt(abs(pc), 1)} % de población desde 2001 (INE).")
+    if t.get("roundabouts"):
+        out.append(f"{fmt(t['roundabouts'])} rotondas en el término municipal (OSM).")
+    if t.get("mercadonaKm") is not None:
+        if t.get("mercadona"):
+            out.append(f"{fmt(t['mercadona'])} Mercadona en el término: la abuela no tiene que coger el coche.")
+        else:
+            out.append(f"El Mercadona más cercano queda a {fmt(t['mercadonaKm'], 1)} km en línea recta.")
+    if t.get("tmaxJul") is not None:
+        out.append(f"Julio: {fmt(t['tmaxJul'], 1)} °C de máxima media; enero: {fmt(t['tminJan'], 1)} °C de mínima (2015-2024)."
+                   + (f" Unas {fmt(round(t['sunHours'], -1))} horas de sol al año." if t.get("sunHours") is not None else ""))
+    return out[:5]
+
+
+CITIES = []
+for c in city_codes:
+    t = MT[c]
+    pop = t.get("pop") or 0
+    tier = 1 if pop >= 500000 else 2 if pop >= 100000 else 3 if pop >= 50000 else 4
+    cap = "estado" if c == "28079" else "ccaa" if c in CAPS_CCAA else "prov" if c in CAPS_PROV else None
+    h = cityHex[c]
+    cit, cnote = citizens(c)
+    CITIES.append({
+        "id": c, "name": MUN[c]["name"], "prov": MUN[c]["prov"], "provName": PROVN.get(MUN[c]["prov"]),
+        "ccaa": MUN[c]["ccaa"], "ccaaName": CCAAN.get(MUN[c]["ccaa"]), "hex": int(h), "x": int(HX[h]), "y": int(HY[h]),
+        "pop": int(pop), "tier": tier, "capital": cap, "epithet": epithet(c), "districts": districts(c),
+        "citizens": cit, "citizensNote": cnote,
+        "yields": {k: int(v[h]) for k, v in Y.items()},
+        "stats": {"income": rnd(t.get("incomePerson"), 0), "age65": rnd(t.get("age65"), 1), "foreign": rnd(t.get("foreign"), 1),
+                  "unemp": rnd((SP.get(MUN[c]["prov"]) or {}).get("unemp"), 1), "bars": int(t.get("bars", 0)),
+                  "churches": int(t.get("churches", 0))},
+        "wonders": wonders_by_city.get(c, []), "fun": fun_facts(c),
+    })
+CITY_BY = {c["id"]: c for c in CITIES}
+
+# ------------------------------------------------------------------ hexes.json
+cols = {
+    "id": list(range(N)), "x": [int(round(v)) for v in HX], "y": [int(round(v)) for v in HY],
+    "muni": G["muni"], "muniName": G["muniName"], "prov": HPROV, "ccaa": HCCAA,
+    "terrain": G["terrain"], "cover": G["cover"], "elev": [rnd(v, 0) for v in G["elev"]], "coast": G["coast"], "river": G["river"],
+    "city": hexCity, "wonder": hexWonder, "resource": res,
+}
+cols.update({k: [int(x) for x in v] for k, v in Y.items()})
+LENS_COLS = {
+    "pop": (popH, 0), "dens": (densH, 1), "income": (rateH["incomePerson"], 0), "unemp": (unempH, 1), "gdpPc": (gdpPcH, 0),
+    "age65": (rateH["age65"], 1), "foreign": (rateH["foreign"], 1), "tertiary": (tertiaryH, 1), "lifeExp": (lifeExpH, 2),
+    "precipYear": (CLIM["precipYear"], 0), "tmaxJul": (CLIM["tmaxJul"], 1), "tminJan": (CLIM["tminJan"], 1),
+    "hotDays": (CLIM["hotDays"], 0), "frostDays": (CLIM["frostDays"], 0), **({"sunHours": (CLIM["sunHours"], 0)} if SUN else {}), "quakes": (quakesH, 0), "fireHa": (fireHaH, 0),
+    "barsPer10k": (barsPer10kH, 1), "barChurch": (barChurchH, 2), "roundabouts100": (roundH, 1), "mercadonaKm": (mercKmH, 1),
+    "popChange": (popChangeH, 1), "guiri": (guiriH, 2), "windTurbines": (cnt["windTurbines"], 0), "castles": (cnt["castles"], 0),
+    "churchesPer10k": (churchesPer10kH, 1), "bars": (cnt["bars"], 0), "churches": (cnt["churches"], 0),
+    "gini": (rateH["gini"], 1), "ageMean": (rateH["ageMean"], 1), "hhSingle": (rateH["hhSingle"], 1),
+    "youthVsOld": (rateH["under18"] - rateH["age65"], 1), "military": (cnt["military"], 0),
+    "lidlVsMercKm": (lidlKmH - mercKmH, 1), "motherAge": (motherAgeH, 2), "popChange21": (popChange21H, 1),
+}
+for k, (arr, nd) in LENS_COLS.items():
+    cols[k] = nan2none(arr, nd)
+hexes = {"hexR": grid["hexR"], "orient": "pointy", "bbox": grid["bbox"],
+         "insets": [{"id": i["id"], "label": i["label"], "box": i["box"]} for i in grid["insets"]],
+         "n": N, "enums": {"terrain": grid["enums"]["terrain"], "cover": COVER, "resource": RES}, "resourceRules": RES_RULES,
+         "cols": cols}
+
+# ------------------------------------------------------------------ lenses
+_yo = rateH["under18"] - rateH["age65"]
+_petanca = float((_yo[np.isfinite(_yo)] < 0).mean())
+_merc = float((lidlKmH - mercKmH > 0).mean())
+LENSES = [
+    {"key": "terreno", "label": "Terreno", "group": "base", "field": None, "scale": "cat", "palette": "terrain", "unit": "",
+     "desc": "El mapa de toda la vida: relieve, uso del suelo (CORINE 2018), ríos y fronteras. Canarias, en su recuadro aparte, como en el mapa del tiempo de toda la vida.",
+     "source": "AWS Terrain Tiles · CORINE Land Cover 2018 (IGN) · Natural Earth · es-atlas"},
+    {"key": "elev", "label": "Altitud", "group": "serio", "field": "elev", "scale": "seq", "palette": "terrain", "unit": "m", "desc": "Altitud media del hexágono.", "source": "AWS Terrain Tiles (Terrarium)"},
+    {"key": "dens", "label": "Densidad de población", "group": "serio", "field": "dens", "scale": "log", "palette": "magma", "unit": "hab/km²", "desc": "Habitantes por km² (padrón repartido por área municipal; superficie oficial de Wikidata).", "source": "INE, Padrón 2025 · Wikidata (superficie)"},
+    {"key": "pop", "label": "Población", "group": "serio", "field": "pop", "scale": "log", "palette": "inferno", "unit": "hab", "desc": "Habitantes estimados en cada hexágono (municipios repartidos por área).", "source": "INE, Padrón 2025"},
+    {"key": "renta", "label": "Renta por persona", "group": "serio", "field": "income", "scale": "seq", "palette": "viridis", "unit": "€/persona", "desc": "Renta neta media por persona (media ponderada por población).", "source": "INE, Atlas de Distribución de Renta de los Hogares 2024"},
+    {"key": "paro", "label": "Paro (EPA)", "group": "serio", "field": "unemp", "scale": "seq", "palette": "reds", "unit": "%", "desc": "Tasa de paro, media anual 2025, por provincia.", "source": "INE, Encuesta de Población Activa"},
+    {"key": "pib", "label": "PIB per cápita", "group": "serio", "field": "gdpPc", "scale": "seq", "palette": "amber", "unit": "€/hab", "desc": "Producto interior bruto por habitante de la provincia (2024).", "source": "INE, Contabilidad Regional de España"},
+    {"key": "edad65", "label": "Envejecimiento (65+)", "group": "serio", "field": "age65", "scale": "seq", "palette": "purples", "unit": "%", "desc": "Porcentaje de población con 65 años o más.", "source": "INE ADRH 2024 (indicadores demográficos)"},
+    {"key": "extranjeros", "label": "Población extranjera", "group": "serio", "field": "foreign", "scale": "seq", "palette": "cividis", "unit": "%", "desc": "Porcentaje de población con nacionalidad no española.", "source": "INE ADRH 2024"},
+    {"key": "estudios", "label": "Estudios superiores", "group": "serio", "field": "tertiary", "scale": "seq", "palette": "blues", "unit": "%", "desc": "Población de 25-64 años con estudios superiores (ISCED 5-8). Solo hay dato por comunidad autónoma.", "source": "Eurostat edat_lfse_04 (2025)"},
+    {"key": "vida", "label": "Esperanza de vida", "group": "serio", "field": "lifeExp", "scale": "seq", "palette": "greens", "unit": "años", "desc": "Esperanza de vida al nacer por provincia (2025).", "source": "INE, Indicadores Demográficos Básicos"},
+    {"key": "lluvia", "label": "Precipitación anual", "group": "serio", "field": "precipYear", "scale": "seq", "palette": "blues_r", "unit": "mm/año", "desc": "Lluvia media anual 2015-2024, interpolada (4 celdas más próximas). La malla de 0,25° (unos 25 km) suaviza la lluvia de montaña: sierras muy lluviosas como Grazalema salen más secas de lo que son.", "source": "E-OBS v31.0e (ECA&D/C3S) · ERA5 vía Open-Meteo en islas"},
+    {"key": "terremotos", "label": "Terremotos", "group": "serio", "field": "quakes", "scale": "log", "palette": "inferno", "unit": "sismos M≥3", "desc": "Terremotos de magnitud ≥ 3 con epicentro en el hexágono desde 1980.", "source": "USGS ComCat + EMSC"},
+    {"key": "incendios", "label": "Incendios forestales", "group": "serio", "field": "fireHa", "scale": "log", "palette": "heat", "unit": "ha quemadas", "desc": "Hectáreas quemadas 2016-2025 (incendios cartografiados por satélite, asignados por su centro). EFFIS solo cartografía incendios de cierto tamaño (unas 30 ha o más; algo menores en los últimos años): no es la estadística oficial completa.", "source": "EFFIS (Copernicus EMS)"},
+    {"key": "siesta", "label": "Índice Siesta", "group": "meme", "field": "tmaxJul", "scale": "seq", "palette": "heat", "unit": "°C", "desc": "Máxima media de julio. Por encima de 35 °C la siesta deja de ser opcional.", "source": "E-OBS v31.0e · ERA5 (2015-2024)"},
+    {"key": "chicharra", "label": "Días de chicharra", "group": "meme", "field": "hotDays", "scale": "seq", "palette": "reds", "unit": "días/año", "desc": "Días al año con máxima ≥ 35 °C... aproximadamente los días que canta la chicharra.", "source": "E-OBS v31.0e · ERA5 (2015-2024)"},
+    {"key": "sol", "label": "Vitamina D", "group": "meme", "field": "sunHours", "scale": "seq", "palette": "amber", "unit": "h de sol/año",
+     "desc": "Horas de sol al año. Pasadas las 3.000, el moreno es estructural; por debajo de 2.000, la abuela saca el paraguas por si acaso. " + ("ERA5 calibrado con las estaciones de AEMET" if SUN_OM else "Nubosidad vista desde satélite (celdas de unos 100 km) calibrada con las estaciones de AEMET" if SUN_PW else "Interpolado entre las estaciones de AEMET que miden el sol") + ": los valles, las nieblas locales y los extremos se suavizan.",
+     "source": "Open-Meteo (ERA5, 2023) calibrado con normales AEMET 1991-2020" if SUN_OM else "NASA POWER (CERES) calibrado con normales AEMET 1991-2020" if SUN_PW else "AEMET OpenData, normales climatológicas 1991-2020"},
+    {"key": "abrigate", "label": "¡Abrígate!", "group": "meme", "field": "tminJan", "scale": "seq", "palette": "blues_r", "unit": "°C", "desc": "Mínima media de enero. Cuanto más escarcha (más claro), más razón tiene la abuela.", "source": "E-OBS v31.0e · ERA5 (2015-2024)"},
+    {"key": "bares", "label": "Bares por 10.000 hab", "group": "meme", "field": "barsPer10k", "scale": "log", "palette": "amber", "unit": "bares/10.000 hab", "desc": "Bares mapeados en OSM por cada 10.000 habitantes (en hexágonos casi vacíos se usa la vecindad). OSM se queda corto: es un mínimo.", "source": "© OpenStreetMap contributors · INE Padrón 2025"},
+    {"key": "barIglesia", "label": "Ratio Bar/Iglesia", "group": "meme", "field": "barChurch", "scale": "log", "palette": "puor", "unit": "bares por templo", "desc": "Bares por cada iglesia o ermita. Por debajo de 1 gana el campanario.", "source": "© OpenStreetMap contributors"},
+    {"key": "rotondas", "label": "Rotondismo", "group": "meme", "field": "roundabouts100", "scale": "log", "palette": "spectral", "unit": "rotondas/100 km²", "desc": "Rotondas por cada 100 km² (tramos OSM fusionados a < 60 m).", "source": "© OpenStreetMap contributors"},
+    {"key": "mercadona", "label": "Distancia al Mercadona", "group": "meme", "field": "mercadonaKm", "scale": "seq", "palette": "viridis", "unit": "km", "desc": "Distancia en línea recta desde el centro del hexágono al Mercadona más cercano.", "source": "© OpenStreetMap contributors"},
+    {"key": "vaciada", "label": "España Vaciada", "group": "meme", "field": "popChange", "scale": "div", "palette": "brbg", "unit": "% desde 2001", "center": 0, "desc": "Variación de población 2001-2025. Marrón: se vacía; verde: crece.", "source": "INE, Cifras oficiales de población"},
+    {"key": "guirimetro", "label": "Guirímetro", "group": "meme", "field": "guiri", "scale": "log", "palette": "magma", "unit": "noches guiri/hab", "desc": "Pernoctaciones de no residentes en hoteles y apartamentos turísticos por habitante de la provincia (2025).", "source": "INE, EOH y EOAP 2025"},
+    {"key": "molinos", "label": "Molinos de Don Quijote", "group": "meme", "field": "windTurbines", "scale": "log", "palette": "greens", "unit": "aerogeneradores", "desc": "Aerogeneradores en el hexágono. ¿Gigantes? No, Sancho: molinos.", "source": "© OpenStreetMap contributors"},
+    {"key": "castillos", "label": "Castillos por hexágono", "group": "meme", "field": "castles", "scale": "log", "palette": "amber", "unit": "castillos", "desc": "Castillos, torres y fortalezas mapeados. Castilla no se llama así por casualidad.", "source": "© OpenStreetMap contributors"},
+    {"key": "fe", "label": "Fe (templos por 10.000 hab)", "group": "meme", "field": "churchesPer10k", "scale": "log", "palette": "purples", "unit": "templos/10.000 hab", "desc": "Iglesias y ermitas mapeadas en OSM por cada 10.000 habitantes.", "source": "© OpenStreetMap contributors · INE Padrón 2025"},
+    {"key": "desigualdad", "label": "Desigualdad (Gini)", "group": "serio", "field": "gini", "scale": "seq", "palette": "reds", "unit": "Gini (0-100)",
+     "desc": "Índice de Gini de la renta por persona: 0 si todos ganan lo mismo, 100 si uno se lo lleva todo. Es la media de los Gini municipales ponderada por población, no el Gini del hexágono entero. El INE no lo publica en los municipios más pequeños: el hexágono usa los vecinos que sí tienen dato.",
+     "source": "INE, Atlas de Distribución de Renta de los Hogares 2024"},
+    {"key": "edadMedia", "label": "Edad media", "group": "serio", "field": "ageMean", "scale": "seq", "palette": "cividis", "unit": "años",
+     "desc": "Edad media de los vecinos (media ponderada por población). Pasados los 50, el plan del sábado es el bingo.", "source": "INE ADRH 2024 (indicadores demográficos)"},
+    {"key": "maternidad", "label": "Maternidad tardía", "group": "serio", "field": "motherAge", "scale": "seq", "palette": "purples", "unit": "años",
+     "desc": "Edad media de la madre al tener un hijo (todos los partos, no solo el primero), por provincia. Primero el máster, luego la hipoteca y luego, si eso, el bebé.", "source": "INE, Indicadores Demográficos Básicos"},
+    {"key": "boom", "label": "Boom post-pandemia", "group": "meme", "field": "popChange21", "scale": "div", "palette": "brbg", "unit": "% desde 2021", "center": 0,
+     "desc": "Variación de población 2021-2025 (padrón a 1 de enero). Los que huyeron de Madrid con el teletrabajo salen aquí, pero el grueso es la inmigración: en España mueren más personas de las que nacen desde 2015. Marrón: se vacía; verde: crece.",
+     "source": "INE, Cifras oficiales de población (Padrón 2021 y 2025)"},
+    {"key": "cantera", "label": "Cantera vs Petanca", "group": "meme", "field": "youthVsOld", "scale": "div", "palette": "piyg", "unit": "puntos (% <18 − % 65+)", "center": 0,
+     "desc": f"Porcentaje de menores de 18 menos porcentaje de 65 o más. Verde: gana la cantera; rosa: gana la petanca. Spoiler: gana la petanca en el {fmt(_petanca * 100)} % de los hexágonos.", "source": "INE ADRH 2024 (indicadores demográficos)"},
+    {"key": "heladas", "label": "Días de helada", "group": "meme", "field": "frostDays", "scale": "seq", "palette": "blues_r", "unit": "días/año",
+     "desc": "Días al año con mínima bajo 0 °C, interpolados (4 celdas más próximas). La abuela ya lo decía: abrígate en Teruel.", "source": "E-OBS v31.0e · ERA5 (2015-2024)"},
+    {"key": "mili", "label": "La Mili", "group": "meme", "field": "military", "scale": "log", "palette": "greens", "unit": "zonas militares",
+     "desc": "Zonas e instalaciones militares mapeadas en OSM (terreno militar, cuarteles, bases, aeródromos y campos de tiro; también algún búnker). La mili dejó de ser obligatoria en 2001; los cuarteles se quedaron.", "source": "© OpenStreetMap contributors"},
+    {"key": "solterometro", "label": "Solterómetro", "group": "meme", "field": "hhSingle", "scale": "seq", "palette": "magma", "unit": "% de hogares",
+     "desc": "Porcentaje de hogares de una sola persona (media ponderada por número de hogares). Ojo: cuenta viudas, estudiantes y divorciados, no solo solteros de oro.", "source": "INE ADRH 2024 (indicadores demográficos)"},
+    {"key": "mercaLidl", "label": "Mercadona vs Lidl", "group": "meme", "field": "lidlVsMercKm", "scale": "div", "palette": "brbg", "unit": "km (Lidl − Mercadona)", "center": 0,
+     "desc": f"Kilómetros al Lidl más cercano menos kilómetros al Mercadona más cercano, en línea recta. Verde: el Mercadona pilla más cerca; marrón: gana el Lidl. El Mercadona gana en el {fmt(_merc * 100)} % de los hexágonos. OSM tiene mapeados {fmt(len(OSMP['mercadona']))} Mercadona y {fmt(len(OSMP['lidl']))} Lidl.",
+     "source": "© OpenStreetMap contributors"},
+]
+# legend arrow: up = more is better, down = more is worse (según tu cuñado), None = it depends / no verdict
+BETTER = {"renta": "up", "paro": "down", "pib": "up", "estudios": "up", "vida": "up", "terremotos": "down", "incendios": "down",
+          "chicharra": "down", "sol": "up", "bares": "up", "rotondas": "down", "mercadona": "down", "vaciada": "up", "castillos": "up",
+          "desigualdad": "down", "boom": "up", "heladas": "down"}
+for l in LENSES:
+    l["better"] = BETTER.get(l["key"])
+DROPPED_LENSES = [] if SUN else ["Horas de sol: sin out/sun.json (calibrate_sun.py) no hay horas de sol nacionales."]
+for l in LENSES:
+    if l["field"] and l["field"] not in cols:
+        log("lens without column DROPPED:", l["key"])
+        DROPPED_LENSES.append(l["key"])
+LENSES = [l for l in LENSES if not l["field"] or l["field"] in cols]
+for l in LENSES:
+    if l["field"]:
+        v = [x for x in cols[l["field"]] if x is not None]
+        if len(v) < 50:
+            log("lens with too few values:", l["key"], len(v))
+
+# ------------------------------------------------------------------ advisors
+PCODES = sorted(PROVN)
+
+
+def provcap(p):
+    for c in CAPS_PROV:
+        if MUN[c]["prov"] == p:
+            return c
+    return None
+
+
+PROVT = {p: {} for p in PCODES}
+for p in PCODES:
+    PROVT[p].update({k: v for k, v in (SP.get(p) or {}).items() if isinstance(v, (int, float))})
+    PROVT[p].update({k: v for k, v in (EP.get(p) or {}).items() if isinstance(v, (int, float)) and k not in PROVT[p]})
+    PROVT[p]["pop"] = PROVPOP.get(p)
+    rd = (EC.get(SP.get(p, {}).get("ccaa") or "") or {}).get("rd_pct_gdp")
+    if rd is not None:
+        PROVT[p]["rd_pct_gdp"] = rd
+pa = defaultdict(float)
+psum = defaultdict(lambda: defaultdict(float))
+for c in CODES:
+    p = MUN[c]["prov"]
+    t = MT[c]
+    if t.get("area"):
+        pa[p] += t["area"]
+    for k in ("bars", "churches", "cathedrals", "monasteries", "castles", "museums", "universities", "roundabouts", "mercadona",
+              "windTurbines", "military", "beaches", "mines", "bic", "fireHa", "fiestas", "bullrings"):
+        psum[p][k] += t.get(k) or 0
+    if t.get("pop2001") and t.get("pop"):
+        psum[p]["_p01"] += t["pop2001"]
+        psum[p]["_p25"] += t["pop"]
+    if t.get("pop2021") and t.get("pop"):
+        psum[p]["_p21"] += t["pop2021"]
+        psum[p]["_p25c"] += t["pop"]
+# province climate: area-weighted mean of its hexes
+hp = defaultdict(list)
+for i in range(N):
+    hp[HPROV[i]].append(i)
+for p in PCODES:
+    t = PROVT[p]
+    t["area"] = pa[p]
+    if t.get("pop") and pa[p]:
+        t["dens"] = t["pop"] / pa[p]
+    for k, v in psum[p].items():
+        if not k.startswith("_"):
+            t[k] = v
+    if psum[p]["_p01"]:
+        t["popChange"] = (psum[p]["_p25"] / psum[p]["_p01"] - 1) * 100
+    if psum[p]["_p21"]:
+        t["popChange21"] = (psum[p]["_p25c"] / psum[p]["_p21"] - 1) * 100
+    if t.get("pop"):
+        t["barsPer10k"] = t["bars"] / t["pop"] * 1e4
+        t["churchesPer10k"] = t["churches"] / t["pop"] * 1e4
+        t["roundaboutsPer10k"] = t["roundabouts"] / t["pop"] * 1e4
+        t["guiri"] = GUIRI_P.get(p)
+        t["universitiesPer100k"] = t["universities"] / t["pop"] * 1e5
+        t["museumsPer100k"] = t["museums"] / t["pop"] * 1e5
+    if t.get("churches"):
+        t["barChurch"] = t["bars"] / t["churches"]
+    if pa[p]:
+        t["castlesPer1000km2"] = t["castles"] / pa[p] * 1000
+        t["windPer1000km2"] = t["windTurbines"] / pa[p] * 1000
+        t["roundabouts100"] = t["roundabouts"] / pa[p] * 100
+    ids = hp.get(p, [])
+    for f in CLIM:
+        if ids:
+            t[f] = float(np.mean(CLIM[f][ids]))
+    if ids:
+        t["elev"] = float(np.mean([G["elev"][i] for i in ids]))
+        t["mercadonaKm"] = float(np.mean(mercKmH[ids]))
+        t["quakes"] = float(quakesH[ids].sum())
+
+
+def ptop(field, hi=True, n=1, filt=None):
+    vals = [(p, PROVT[p][field]) for p in PCODES if PROVT[p].get(field) is not None and (filt is None or filt(p))]
+    vals.sort(key=lambda t: -t[1] if hi else t[1])
+    return vals[:n]
+
+
+def ctop(field, hi=True, n=1, minpop=0, pool=None):
+    pool = pool or city_codes
+    vals = [(c, MT[c][field]) for c in pool if MT[c].get(field) is not None and (mpop(c) or 0) >= minpop]
+    vals.sort(key=lambda t: -t[1] if hi else t[1])
+    return vals[:n]
+
+
+def mtop(field, hi=True, n=1, minpop=0):
+    vals = [(c, MT[c][field]) for c in CODES if MT[c].get(field) is not None and (mpop(c) or 0) >= minpop]
+    vals.sort(key=lambda t: -t[1] if hi else t[1])
+    return vals[:n]
+
+
+def item(text, hex=None, city=None):
+    return {"text": text, "hex": None if hex is None else int(hex), "city": city}
+
+
+def pitem(text, p, prov=None):
+    """province fact linked to its capital; prov= also tags the item with the province it is about"""
+    c = provcap(p)
+    it_ = item(text, city=c, hex=cityHex.get(c))
+    if prov:
+        it_["prov"] = prov
+    return it_
+
+
+def citem(text, c):
+    if c in cityHex:
+        return item(text, city=c, hex=cityHex[c])
+    return item(text, hex=MAINHEX.get(c))
+
+
+PN = lambda p: PROVN.get(p, p)  # noqa: E731
+CN = lambda c: MUN[c]["name"]  # noqa: E731
+ADV = []
+nat = ENAT
+# Ministra de Economía
+it = []
+p, v = ptop("gdpPc")[0]
+it.append(pitem(f"{PN(p)} lidera el PIB por habitante: {fmt(v)} € (media de España: {fmt(nat.get('gdpPc'))} €, INE 2024).", p, prov=p))
+p, v = ptop("gdpPc", hi=False)[0]
+it.append(pitem(f"En el otro extremo, {PN(p)}: {fmt(v)} € por habitante.", p, prov=p))
+mad = PROVT["28"]["gdp"] / nat["gdp"] * 100 if nat.get("gdp") else None
+if mad:
+    it.append(pitem(f"La provincia de Madrid genera el {fmt(mad, 1)} % del PIB español ({fmt(PROVT['28']['gdp'] / 1000)} mil M€) con el {fmt(PROVPOP['28'] / SPAIN_POP * 100, 1)} % de la población.", "28", prov="28"))
+p, v = ptop("unemp", hi=False)[0]
+p2, v2 = ptop("unemp")[0]
+it.append(pitem(f"Paro EPA 2025: del {fmt(v, 1)} % de {PN(p)} al {fmt(v2, 1)} % de {PN(p2)}.", p2))
+c, v = ctop("incomePerson")[0]
+it.append(citem(f"La ciudad con más renta por persona es {CN(c)}: {fmt(v)} € netos al año (INE ADRH 2024).", c))
+p, v = ptop("gvaPerWorker")[0]
+it.append(pitem(f"Productividad récord en {PN(p)}: {fmt(v)} € de VAB por ocupado (Eurostat 2023).", p, prov=p))
+ADV.append({"key": "economia", "name": "Ministra de Economía", "role": "Oro, PIB y paro", "avatar": "👩‍💼",
+            "quote": "Los números no mienten; los que los interpretan, a veces.", "items": it})
+
+# El Cuñado: Spearman across provinces
+CF = {"barsPer10k": ("bares por habitante", "bares"), "churchesPer10k": ("iglesias por habitante", "iglesias"),
+      "age65": ("mayores de 65", "abuelos"), "tmaxJul": ("calor en julio", "calor"), "unemp": ("paro", "paro"),
+      "incomePerson": ("renta por persona", "renta"), "roundaboutsPer10k": ("rotondas por habitante", "rotondas"),
+      "mercadonaKm": ("distancia al Mercadona", "Mercadona lejos"), "castlesPer1000km2": ("castillos por km²", "castillos"),
+      "lifeExp": ("esperanza de vida", "longevidad"), "birthRate": ("natalidad", "bebés"), "foreign": ("población extranjera", "extranjeros"),
+      "tertiary": ("estudios superiores", "títulos"), "popChange": ("crecimiento desde 2001", "crecimiento"),
+      "precipYear": ("lluvia", "lluvia"), "guiri": ("pernoctaciones guiri por habitante", "guiris"),
+      "windPer1000km2": ("aerogeneradores por km²", "molinos"), "gdpPc": ("PIB per cápita", "PIB"), "elev": ("altitud", "altitud")}
+OBVIOUS = {frozenset(x) for x in [("incomePerson", "gdpPc"), ("incomePerson", "unemp"), ("age65", "popChange"), ("age65", "birthRate"),
+                                    ("tmaxJul", "precipYear"), ("tertiary", "incomePerson"), ("foreign", "popChange"), ("gdpPc", "unemp"),
+                                    ("gdpPc", "tertiary"), ("barsPer10k", "churchesPer10k"), ("tmaxJul", "elev"), ("birthRate", "popChange"),
+                                    ("tertiary", "unemp"), ("age65", "foreign"), ("birthRate", "foreign")]}
+pairs = []
+# fields published only per comunidad autónoma (17 values copied to every province) would fake a 50-province sample
+CCAA_LEVEL = {k for k, d in list(socio["fields"].items()) + list(econ["fields"].items()) if d.get("level") == "ccaa"}
+ks = [k for k in CF if k not in CCAA_LEVEL]
+log("cuñado: ccaa-level fields left out:", sorted(set(CF) & CCAA_LEVEL))
+P_NO_CM = [p for p in PCODES if p not in ("51", "52")]
+for a in range(len(ks)):
+    for b in range(a + 1, len(ks)):
+        if frozenset((ks[a], ks[b])) in OBVIOUS:
+            continue
+        r, n = spearman([PROVT[p].get(ks[a], np.nan) if PROVT[p].get(ks[a]) is not None else np.nan for p in P_NO_CM],
+                        [PROVT[p].get(ks[b], np.nan) if PROVT[p].get(ks[b]) is not None else np.nan for p in P_NO_CM])
+        if r is not None:
+            pairs.append((abs(r), r, n, ks[a], ks[b]))
+pairs.sort(reverse=True)
+it = []
+used = Counter()
+CUNADO_OPEN = ["Esto lo sabe todo el mundo:", "Te lo digo yo:", "Que no te engañen:", "Lo he leído en un grupo de WhatsApp, pero es verdad:", "Apúntatelo:"]
+for _, r, n, a, b in pairs:
+    if used[a] >= 2 or used[b] >= 2:
+        continue
+    used[a] += 1
+    used[b] += 1
+    rel = "más" if r > 0 else "menos"
+    # about 50 provinces at once: no single place to fly to
+    it.append(item(f"{CUNADO_OPEN[len(it) % len(CUNADO_OPEN)]} donde hay más {CF[a][0]}, hay {rel} {CF[b][0]} "
+                   f"(Spearman ρ = {fmt(r, 2)}, {n} provincias). Correlación no es causalidad, pero díselo tú."))
+    if len(it) >= 6:
+        break
+ADV.append({"key": "cunado", "name": "El Cuñado", "role": "Asesor de todo", "avatar": "🧔",
+            "quote": "Esto lo arreglaba yo en dos tardes, pero no me dejan.", "items": it})
+log("cuñado pairs:", [(a, b, round(r, 2)) for _, r, _, a, b in pairs[:8]])
+
+# La Abuela
+it = []
+c, v = ctop("tminJan", hi=False)[0]
+it.append(citem(f"¡Abrígate! En {CN(c)} la mínima media de enero es de {fmt(v, 1)} °C. Llévate la rebeca.", c))
+c, v = ctop("tmaxJul")[0]
+it.append(citem(f"En {CN(c)} julio llega a {fmt(v, 1)} °C de máxima media. Ni se te ocurra salir a las cuatro.", c))
+c, v = ctop("hotDays")[0]
+it.append(citem(f"{CN(c)} suma {fmt(v)} días al año por encima de 35 °C. Bebe agua, hijo.", c))
+c, v = ctop("frostDays")[0]
+it.append(citem(f"{CN(c)} tiene {fmt(v)} días de helada al año. Ponte la camiseta interior.", c))
+h = int(np.nanargmax(CLIM["precipYear"]))
+it.append(item(f"Donde más llueve es por {G['muniName'][h]} ({PN(HPROV[h])}): {fmt(CLIM['precipYear'][h])} mm al año. Paraguas en el bolso, siempre.", hex=h))
+h = int(np.nanargmin(CLIM["tminJan"]))
+it.append(item(f"El hexágono más gélido es {G['muniName'][h]} ({PN(HPROV[h])}): {fmt(CLIM['tminJan'][h], 1)} °C de mínima en enero. ¿Has comido?", hex=h))
+ADV.append({"key": "abuela", "name": "La Abuela", "role": "Ministra de Abrigos y Clima", "avatar": "👵",
+            "quote": "¡Abrígate, que refresca!", "items": it})
+
+# Guía de Guiris
+it = []
+p, v = ptop("hotelNights")[0]
+it.append(pitem(f"{PN(p)} encabeza las pernoctaciones hoteleras: {fmtM(v)} noches en 2025 (INE EOH).", p, prov=p))
+p, v = ptop("hotelForeignSh", filt=lambda p: (PROVT[p].get("hotelNights") or 0) > 1e6)[0]
+it.append(pitem(f"En {PN(p)} el {fmt(v * 100, 0)} % de las noches de hotel son de no residentes. Guirilandia oficial.", p, prov=p))
+pool = [c for c in CODES if MT[c].get("touristNightsPc") is not None and (mpop(c) or 0) >= 5000]
+c, v = sorted(((c, MT[c]["touristNightsPc"]) for c in pool), key=lambda t: -t[1])[0]
+it.append(citem(f"{CN(c)} recibe {fmt(v, 0)} pernoctaciones turísticas por habitante al año. Más maletas que vecinos.", c))
+p, v = ptop("beaches")[0]
+it.append(pitem(f"{PN(p)} tiene {fmt(v)} playas con nombre en OSM, la provincia más playera del mapa.", p, prov=p))
+tv = max((t for t in tv_items if t[3]), key=lambda t: t[3])
+h = int(PHEX["cult:topVisited"][tv_items.index(tv)])
+it.append(item(f"El monumento más visitado con cifra oficial: {tv[2]}, {fmtM(tv[3])} visitantes ({tv[4]}).", hex=h))
+gs = sum(GUIRI_P.get(p, 0) * PROVPOP.get(p, 0) for p in PCODES)
+it.append(item(f"En total, {fmtM(gs)} noches de no residentes en hoteles y apartamentos turísticos en 2025: {fmt(gs / SPAIN_POP, 1)} por habitante."))
+ADV.append({"key": "guiris", "name": "Guía de Guiris", "role": "Turismo y chanclas con calcetines", "avatar": "🧳",
+            "quote": "Sangría, paella y flamenco: el pack completo, señores.", "items": it})
+
+# El Párroco
+it = []
+tc = int(sum(cnt["churches"]))
+it.append(item(f"España tiene al menos {fmt(len(OSMP['churches']))} iglesias y ermitas mapeadas en OSM: una por cada {fmt(SPAIN_POP / len(OSMP['churches']))} habitantes."))
+p, v = ptop("churchesPer10k")[0]
+it.append(pitem(f"La provincia más devota es {PN(p)}: {fmt(v, 1)} templos en OSM por cada 10.000 habitantes.", p, prov=p))
+it.append(item(f"Catedrales y concatedrales en OSM: {fmt(len(OSMP['cathedrals']))}. Monasterios: {fmt(len(OSMP['monasteries']))}."))
+c, v = mtop("churches")[0]
+it.append(citem(f"El municipio con más templos mapeados en OSM es {CN(c)}, con {fmt(v)}.", c))
+h = int(np.argmax(cnt["churches"]))
+it.append(item(f"El hexágono más santo es el de {G['muniName'][h]}: {fmt(cnt['churches'][h])} templos en OSM en 87 km².", hex=h))
+ADV.append({"key": "parroco", "name": "El Párroco", "role": "Ministro de Fe", "avatar": "⛪",
+            "quote": "Donde hay un campanario, hay un pueblo. Y un bar enfrente.", "items": it})
+
+# El Camarero
+it = []
+nb, nc = len(OSMP["bars"]), len(OSMP["churches"])
+it.append(item(f"OSM cuenta {fmt(nb)} bares en España (un mínimo: muchos no están mapeados). Ratio nacional bar/iglesia: {fmt(nb / nc, 2)}."))
+c, v = ctop("barsPer10k", minpop=20000)[0]
+it.append(citem(f"La ciudad más tapeadora es {CN(c)}: {fmt(v, 1)} bares en OSM por cada 10.000 habitantes.", c))
+c, v = ctop("bars")[0]
+it.append(citem(f"En número absoluto gana {CN(c)}: {fmt(v)} bares mapeados. Ponme otra.", c))
+lo = [p for p in PCODES if (PROVT[p].get("barChurch") or 9) < 1]
+if lo:
+    p = min(lo, key=lambda p: PROVT[p]["barChurch"])
+    it.append(pitem(f"En {len(lo)} provincias hay más iglesias que bares en OSM. La que más: {PN(p)} ({fmt(PROVT[p]['barChurch'], 2)} bares por templo).", p, prov=p))
+p, v = ptop("barChurch")[0]
+it.append(pitem(f"Y donde el bar arrasa: {PN(p)}, con {fmt(v, 1)} bares por cada iglesia (OSM).", p))
+it.append(item(f"Para acompañar: {fmt(len(OSMP['restaurants']))} restaurantes y {fmt(len(OSMP['cafes']))} cafeterías en OSM."))
+ADV.append({"key": "camarero", "name": "El Camarero", "role": "Ministro de Alegría", "avatar": "🍺",
+            "quote": "¿Qué le pongo? ¿Una caña y una de bravas?", "items": it})
+
+# Asesora de Ciencia
+it = []
+it.append(item(f"OSM registra {fmt(len(OSMP['universities']))} universidades, facultades y campus en España."))
+ccv = sorted(((k, v["rd_pct_gdp"]) for k, v in EC.items() if v.get("rd_pct_gdp") is not None), key=lambda t: -t[1])
+if ccv:
+    k1, v1 = ccv[0]
+    k2, v2 = ccv[-1]
+    cap1 = next((c for c in CAPS_CCAA if MUN[c]["ccaa"] == k1), None)
+    if cap1:
+        it.append(citem(f"{CCAAN.get(k1)} invierte el {fmt(v1, 2)} % de su PIB en I+D; {CCAAN.get(k2)}, el {fmt(v2, 2)} %. España: {fmt(nat.get('rd_pct_gdp'), 2)} % (Eurostat 2024).", cap1))
+        it[-1]["prov"] = MUN[cap1]["prov"]
+    else:
+        it.append(item("I+D"))
+tt = sorted(((k, v["tertiary"]) for k, v in SC.items() if v.get("tertiary") is not None), key=lambda t: -t[1])
+if tt:
+    it.append(item(f"Estudios superiores (25-64 años): del {fmt(tt[0][1], 1)} % en {CCAAN.get(tt[0][0])} al {fmt(tt[-1][1], 1)} % en {CCAAN.get(tt[-1][0])} (Eurostat 2025)."))
+c, v = ctop("universities")[0]
+it.append(citem(f"La ciudad con más sedes universitarias en OSM es {CN(c)}: {fmt(v)}.", c))
+p, v = ptop("universitiesPer100k", filt=lambda p: (PROVPOP.get(p) or 0) > 100000)[0]
+it.append(pitem(f"Por habitante destaca {PN(p)}: {fmt(v, 1)} sedes universitarias en OSM por cada 100.000 habitantes.", p))
+ADV.append({"key": "ciencia", "name": "Asesora de Ciencia", "role": "Ministra de Ciencia e I+D", "avatar": "👩‍🔬",
+            "quote": "Más laboratorios y menos tertulias, por favor.", "items": it})
+
+# Capitán de Castillos
+it = []
+it.append(item(f"OSM tiene mapeados {fmt(len(OSMP['castles']))} castillos, torres y fortalezas en España."))
+p, v = ptop("castles")[0]
+it.append(pitem(f"La provincia con más castillos mapeados en OSM es {PN(p)}: {fmt(v)}.", p, prov=p))
+p, v = ptop("castlesPer1000km2", filt=lambda p: PROVT[p].get("area", 0) > 1000)[0]
+it.append(pitem(f"Por superficie gana {PN(p)}: {fmt(v, 1)} castillos por cada 1000 km² (entre provincias de más de 1000 km²: "
+                f"Ceuta y Melilla quedan fuera de esta liga).", p, prov=p))
+h = int(np.argmax(cnt["castles"]))
+it.append(item(f"El hexágono más fortificado está en {G['muniName'][h]} ({PN(HPROV[h])}): {fmt(cnt['castles'][h])} castillos en OSM.", hex=h))
+c, v = sorted(mil_city.items(), key=lambda t: -t[1])[0]
+it.append(citem(f"{CN(c)} acumula {fmt(v)} instalaciones militares en OSM. Cuartel general del mapa.", c))
+it.append(item(f"Faros vigilando la costa: {fmt(len(OSMP['lighthouses']))} (OSM). Ningún pirata pasa sin ser visto."))
+ADV.append({"key": "castillos", "name": "Capitán de Castillos", "role": "Ministro de Defensa", "avatar": "🛡️",
+            "quote": "Castilla no se llamó así por casualidad.", "items": it})
+
+# Alcaldesa de la España Vaciada
+it = []
+lose = [c for c in CODES if MT[c].get("popChange") is not None]
+nl = sum(1 for c in lose if MT[c]["popChange"] < 0)
+it.append(item(f"{fmt(nl)} de {fmt(len(lose))} municipios con dato en 2001 y 2025 ({fmt(nl / len(lose) * 100, 0)} %) tienen hoy menos habitantes que en 2001 (INE)."))
+p, v = ptop("dens", hi=False)[0]
+it.append(pitem(f"{PN(p)} tiene {fmt(v, 1)} habitantes por km². Sí, Teruel existe; y {PN(p)} también.", p, prov=p))
+p, v = ptop("popChange", hi=False)[0]
+it.append(pitem(f"La provincia que más población ha perdido desde 2001 es {PN(p)}: {fmt(v, 1)} %.", p, prov=p))
+c, v = mtop("pop", hi=False)[0]
+tied = [x for x in CODES if MT[x].get("pop") == v]  # ties are common at the bottom (a handful of neighbours)
+tied_names = [f"{CN(x)} ({PN(MUN[x]['prov'])})" for x in tied]
+if len(tied) == 1:
+    it.append(citem(f"El municipio más pequeño es {tied_names[0]}, con {fmt(v)} vecinos empadronados.", c))
+elif len(tied) == 2:
+    it.append(citem(f"Los municipios más pequeños empatan: {tied_names[0]} y {tied_names[1]}, con {fmt(v)} vecinos empadronados cada uno.", c))
+else:
+    it.append(citem(f"{tied_names[0]} es uno de los {len(tied)} municipios más pequeños, con {fmt(v)} vecinos empadronados.", c))
+c, v = mtop("age65", minpop=100)[0]
+it.append(citem(f"En {CN(c)} el {fmt(v, 1)} % de los vecinos tiene 65 años o más.", c))
+lowH = (densH < 10)
+it.append(item(f"El {fmt(lowH.mean() * 100, 0)} % de los hexágonos tiene menos de 10 hab/km² (umbral de 'desierto demográfico' de la UE); ahí vive el {fmt(popH[lowH].sum() / popH.sum() * 100, 1)} % de la población."))
+ADV.append({"key": "vaciada", "name": "Alcaldesa de la España Vaciada", "role": "Ministra de Despoblación", "avatar": "🏘️",
+            "quote": "Aquí hay sitio de sobra. Y cobertura, a ratos.", "items": it})
+for a in ADV:
+    assert 4 <= len(a["items"]) <= 7, (a["key"], len(a["items"]))
+
+# ------------------------------------------------------------------ explorer tables
+SRC_SOCIO = {"pop": "INE Padrón 2025", "pop2001": "INE Padrón", "popChange": "INE Padrón", "popPeakYear": "INE Padrón"}
+
+
+def fdef(label, unit, desc, source):
+    return {"label": label, "unit": unit, "desc": desc, "source": source}
+
+
+MF = {}
+for k, d in socio["fields"].items():
+    if d.get("level") == "muni":
+        MF[k] = fdef(d["label"], d.get("unit", ""), d.get("desc", ""), f"INE ({d.get('year')})" if k != "tertiary" else "Eurostat")
+for k in ("biz", "bizSh_ind", "bizSh_constr", "bizSh_comtrhost", "bizSh_serv", "unempReg", "hotelNights", "aptNights"):
+    d = econ["fields"][k]
+    MF[k] = fdef(d["label"], d.get("unit", ""), d.get("desc", ""), {"biz": "INE DIRCE 2025", "unempReg": "SEPE 2026-10"}.get(k[:3] if k.startswith("biz") else k, "INE"))
+MF.update({
+    "area": fdef("Superficie", "km²", "Superficie oficial (Wikidata P2046); es-atlas donde falta o no cuadra", "Wikidata / IGN es-atlas"),
+    "dens": fdef("Densidad", "hab/km²", "Población / superficie", "INE + Wikidata"),
+    "bizPer1k": fdef("Empresas por 1000 hab", "empresas/1000 hab", "Empresas activas por mil habitantes", "INE DIRCE 2025"),
+    "touristNightsPc": fdef("Pernoctaciones por habitante", "noches/hab", "Hoteles + apartamentos turísticos (solo puntos turísticos INE)", "INE EOH/EOAP 2025"),
+    "bic": fdef("BIC", "BIC", "Bienes de Interés Cultural en Wikidata (recuento relativo)", "Wikidata"),
+    "bars": fdef("Bares", "bares", "Bares en OSM (mínimo)", "OSM"),
+    "barsPer10k": fdef("Bares por 10.000 hab", "bares/10.000 hab", "", "OSM + INE"),
+    "churches": fdef("Iglesias y ermitas", "templos", "", "OSM"),
+    "churchesPer10k": fdef("Templos por 10.000 hab", "templos/10.000 hab", "", "OSM + INE"),
+    "barChurch": fdef("Ratio bar/iglesia", "bares/templo", "", "OSM"),
+    "castles": fdef("Castillos", "castillos", "", "OSM"),
+    "museums": fdef("Museos", "museos", "", "OSM"),
+    "universities": fdef("Sedes universitarias", "sedes", "", "OSM"),
+    "roundabouts": fdef("Rotondas", "rotondas", "Tramos fusionados a < 60 m", "OSM"),
+    "roundaboutsPer100km2": fdef("Rotondas por 100 km²", "rotondas/100 km²", "", "OSM"),
+    "mercadona": fdef("Mercadonas", "tiendas", "", "OSM"),
+    "mercadonaKm": fdef("Distancia al Mercadona", "km", "Desde el punto representativo del municipio (0 si hay uno en el término)", "OSM"),
+    "windTurbines": fdef("Aerogeneradores", "molinos", "", "OSM"),
+    "beaches": fdef("Playas", "playas", "Playas con nombre", "OSM"),
+    "fireHa": fdef("Hectáreas quemadas 2016-2025", "ha", "Incendios cartografiados por EFFIS (unas 30 ha o más), asignados por su centro", "EFFIS"),
+    "elev": fdef("Altitud (hexágono)", "m", "Altitud media del hexágono principal (en las ciudades, el hexágono de la ciudad)", "AWS Terrain Tiles"),
+    "tmaxJul": fdef("Máxima de julio", "°C", "Media 2015-2024, interpolada", "E-OBS / ERA5"),
+    "tminJan": fdef("Mínima de enero", "°C", "Media 2015-2024, interpolada", "E-OBS / ERA5"),
+    "precipYear": fdef("Precipitación anual", "mm", "Media 2015-2024, interpolada", "E-OBS / ERA5"),
+    "hotDays": fdef("Días ≥ 35 °C", "días/año", "", "E-OBS / ERA5"),
+    "frostDays": fdef("Días de helada", "días/año", "", "E-OBS / ERA5"),
+    **({"sunHours": fdef("Horas de sol", "h/año", SUN_HOW[:1].upper() + SUN_HOW[1:], "Open-Meteo / AEMET" if SUN_OM else "NASA POWER / AEMET" if SUN_PW else "AEMET")} if SUN else {}),
+    "pop2021": fdef("Población 2021", "hab", "Habitantes empadronados a 1 de enero de 2021", "INE Padrón"),
+    "popChange21": fdef("Boom post-pandemia", "%", "Variación de población 2021-2025 (padrón a 1 de enero)", "INE Padrón"),
+})
+ND = {"pop": 0, "pop2001": 0, "popPeakYear": 0, "incomePerson": 0, "incomeHousehold": 0, "incomeMedianUC": 0, "biz": 0,
+      "unempReg": 0, "pop2021": 0, "hotelNights": 0, "aptNights": 0, "area": 1, "dens": 1, "bizSh_ind": 4, "bizSh_constr": 4,
+      "bizSh_comtrhost": 4, "bizSh_serv": 4, "mercadonaKm": 1, "fireHa": 0, "elev": 0, "precipYear": 0, "hotDays": 0, "frostDays": 0, "sunHours": 0}
+mcols = {"code": CODES, "name": [MUN[c]["name"] for c in CODES], "prov": [MUN[c]["prov"] for c in CODES],
+         "hex": [cityHex.get(c, MAINHEX[c]) for c in CODES]}  # cities link to their own city hex
+for k in MF:
+    mcols[k] = [rnd(MT[c].get(k), ND.get(k, 1 if k not in ("barChurch",) else 2)) for c in CODES]
+for k in ("bars", "churches", "castles", "museums", "universities", "roundabouts", "mercadona", "windTurbines", "beaches", "bic"):
+    mcols[k] = [int(MT[c].get(k) or 0) for c in CODES]
+ex_munis = {"fields": MF, "cols": mcols}
+
+PF = {}
+for k, d in socio["fields"].items():
+    if d.get("level") in ("prov", "ccaa") or k in ("incomePerson", "incomeHousehold", "incomeMedianUC", "gini", "p80p20", "age65", "foreign"):
+        if any(PROVT[p].get(k) is not None for p in PCODES):
+            PF[k] = fdef(d["label"], d.get("unit", ""), d.get("desc", ""), "Eurostat" if k == "tertiary" else f"INE ({d.get('year')})")
+for k in ("gdp", "gdpPc", "gva", "gvaPerWorker", "empTot", "gvaSh_agri", "gvaSh_ind", "gvaSh_constr", "gvaSh_trade", "gvaSh_biz", "gvaSh_pub",
+          "hotelNights", "hotelForeignSh", "aptNights", "biz", "unempReg"):
+    d = econ["fields"][k]
+    PF[k] = fdef(d["label"], d.get("unit", ""), d.get("desc", ""), "INE" if k in ("gdp", "gdpPc", "hotelNights", "hotelForeignSh", "aptNights", "biz") else ("SEPE" if k == "unempReg" else "Eurostat"))
+PF.update({
+    "pop": fdef("Población", "hab", "Suma de municipios (Padrón 2025)", "INE"),
+    "area": MF["area"], "dens": MF["dens"], "popChange": fdef("Variación de población desde 2001", "%", "", "INE"),
+    "popChange21": fdef("Boom post-pandemia", "%", "Variación de población 2021-2025 (suma de municipios)", "INE"),
+    "rd_pct_gdp": fdef("Gasto en I+D (CCAA)", "% PIB", "Dato de la comunidad autónoma", "Eurostat / INE 2024"),
+    "guiri": fdef("Guirímetro", "noches/hab", "Pernoctaciones de no residentes (hoteles + apartamentos) por habitante", "INE EOH/EOAP 2025"),
+    "bars": MF["bars"], "barsPer10k": MF["barsPer10k"], "churches": MF["churches"], "churchesPer10k": MF["churchesPer10k"],
+    "barChurch": MF["barChurch"], "castles": MF["castles"], "castlesPer1000km2": fdef("Castillos por 1000 km²", "castillos/1000 km²", "", "OSM"),
+    "museums": MF["museums"], "universities": MF["universities"], "roundabouts": MF["roundabouts"],
+    "roundabouts100": fdef("Rotondas por 100 km²", "rotondas/100 km²", "", "OSM"), "mercadona": MF["mercadona"],
+    "mercadonaKm": fdef("Distancia media al Mercadona", "km", "Media de los hexágonos", "OSM"),
+    "windTurbines": MF["windTurbines"], "beaches": MF["beaches"], "bic": MF["bic"], "fireHa": MF["fireHa"],
+    "quakes": fdef("Terremotos M≥3 desde 1980", "sismos", "Epicentro en hexágonos de la provincia", "USGS + EMSC"),
+    "elev": fdef("Altitud media", "m", "", "AWS Terrain Tiles"),
+    "tmaxJul": MF["tmaxJul"], "tminJan": MF["tminJan"], "precipYear": MF["precipYear"], "hotDays": MF["hotDays"], "frostDays": MF["frostDays"], **({"sunHours": MF["sunHours"]} if SUN else {}),
+})
+pcols = {"code": PCODES, "name": [PROVN[p] for p in PCODES], "ccaa": [(SP.get(p) or {}).get("ccaa") for p in PCODES],
+         "hex": [cityHex.get(provcap(p)) for p in PCODES]}
+for k in PF:
+    pcols[k] = [rnd(PROVT[p].get(k), 0 if k in ("pop", "gdp", "gdpPc", "gva", "gvaPerWorker", "empTot", "hotelNights", "aptNights", "biz",
+                                                  "unempReg", "area", "bars", "churches", "castles", "museums", "universities", "roundabouts",
+                                                  "mercadona", "windTurbines", "beaches", "bic", "fireHa", "quakes", "elev", "precipYear", "sunHours")
+                    else 4 if "Sh" in k else 2) for p in PCODES]
+ex_provs = {"fields": PF, "cols": pcols}
+
+# ------------------------------------------------------------------ geo.json
+geo_out = {k: GL[k] for k in ("neighbors", "rivers", "seaLabels", "provLabels") if k in GL}
+geo_out["insets"] = [{"id": i["id"], "label": i["label"], "box": i["box"]} for i in GL.get("insets", [])]
+if "frame" in GL:
+    geo_out["frame"] = GL["frame"]
+# one label point per comunidad autónoma (like provLabels): the hex deepest inside the community (most hex steps from
+# its border or the coast), ties broken by distance to the centroid of its hexes. Post-inset coordinates (Canarias in its box).
+CCAA_SHORT = {"03": "Asturias", "04": "Baleares", "09": "Cataluña", "13": "Madrid", "14": "Murcia", "15": "Navarra",
+              "16": "País Vasco", "18": "Ceuta", "19": "Melilla"}
+_depth = np.full(N, -1)
+_front = [i for i in range(N) if len(NEI[i]) < 6 or any(HCCAA[j] != HCCAA[i] for j in NEI[i])]
+for i in _front:
+    _depth[i] = 0
+while _front:
+    nxt = []
+    for i in _front:
+        for j in NEI[i]:
+            if _depth[j] < 0 and HCCAA[j] == HCCAA[i]:
+                _depth[j] = _depth[i] + 1
+                nxt.append(j)
+    _front = nxt
+ccaaLabels = []
+for k in sorted({x for x in HCCAA if x}):
+    ids = [i for i in range(N) if HCCAA[i] == k]
+    cx, cy = HX[ids].mean(), HY[ids].mean()
+    h = max(ids, key=lambda i: (_depth[i], -math.hypot(HX[i] - cx, HY[i] - cy)))
+    name = CCAAN.get(k, k)
+    ccaaLabels.append({"ccaa": k, "name": name, "short": CCAA_SHORT.get(k, name.split("/")[0]), "x": int(HX[h]), "y": int(HY[h]), "hex": int(h)})
+geo_out["ccaaLabels"] = ccaaLabels
+log("ccaaLabels:", [(l["short"], int(_depth[l["hex"]])) for l in ccaaLabels])
+
+# ------------------------------------------------------------------ meta.json
+SOURCES = []
+seen = set()
+for d in (grid, socio, econ, cult, clim, osm):
+    for s in d.get("sources", []):
+        k = (s.get("name"), s.get("url"))
+        if k in seen:
+            continue
+        seen.add(k)
+        SOURCES.append({"name": s.get("name"), "publisher": s.get("publisher"), "url": s.get("url"), "license": s.get("license"),
+                        "year": s.get("year"), **({"curated": True} if s.get("curated") else {})})
+if SUN:
+    SOURCES.append({"name": "Valores climatológicos normales 1991-2020 (insolación) de las estaciones principales", "publisher": "AEMET OpenData",
+                    "url": "https://opendata.aemet.es/", "license": "Reutilización con atribución (© AEMET)", "year": 2020})
+if SUN_PW:
+    SOURCES.append({"name": "POWER Climatology API: índice de claridad mensual (ALLSKY_KT, CERES), para el patrón de horas de sol", "publisher": "NASA Langley Research Center",
+                    "url": "https://power.larc.nasa.gov/", "license": "Uso libre con atribución (NASA POWER)", "year": 2024})
+if SUN_OM:
+    SOURCES.append({"name": "Historical Weather API (ERA5): sunshine_duration 2023", "publisher": "Open-Meteo",
+                    "url": "https://open-meteo.com/", "license": "CC BY 4.0", "year": 2023})
+if WD_ROWS:
+    SOURCES.append({"name": "Wikidata: superficie (P2046) y altitud (P2044) de los municipios por código INE (P772)", "publisher": "Wikidata",
+                    "url": "https://query.wikidata.org/", "license": "CC0", "year": int(datetime.date.today().year)})
+_yrs = [s["year"] for s in SOURCES if isinstance(s.get("year"), int)]
+_mid = sum(1 for y in _yrs if 2023 <= y <= 2025)
+_years_txt = ("la mayoría de 2023 a 2025" if _mid > len(_yrs) / 2 else f"de {min(_yrs)} a {max(_yrs)}")
+meta = {
+    "title": "TAIFAS",
+    "subtitle": "España en hexágonos: datos públicos reales con alma de juego de estrategia",
+    "built": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+    "sources": SOURCES,
+    "howYields": HOW_YIELDS,
+    "resourceRules": RES_RULES,
+    "resourceCounts": RES_COUNTS,  # hexes showing each resource (one resource per hex, first rule that matches)
+    "disclaimers": [
+        f"Todas las cifras son datos públicos reales de distintos años según la fuente ({_years_txt}; el clima es la media 2015-2024 y los terremotos van desde 1980). Compara con cariño, no con rigor de tesis.",
+        "OpenStreetMap es un mapa colaborativo: los recuentos (bares, iglesias, rotondas, castillos...) son mínimos de lo que los voluntarios han mapeado, no un censo. Hay más bares. Siempre hay más bares.",
+        "Los datos municipales se reparten entre hexágonos por superficie; los provinciales y autonómicos (paro EPA, PIB, esperanza de vida, estudios) se pintan iguales en toda la provincia o comunidad.",
+        "Clima 2015-2024 interpolado desde E-OBS (uso no comercial con atribución) y ERA5; en Ceuta y Melilla, NASA POWER. " + (("Las horas de sol son ERA5 (Open-Meteo 2023) reescalado con las normales 1991-2020 de las estaciones de AEMET: ERA5 cuenta de más el sol, sobre todo en costas nubosas e islas." if SUN_OM else
+       f"Las horas de sol salen de la nubosidad mensual vista desde satélite (NASA POWER, celdas de 1°) convertida en horas de sol y ajustada a las normales 1991-2020 de {SUN['stations']} estaciones de AEMET (error medio de unas {round(SUN['loo_mae_h']['pattern_linear'])} h/año): suaviza los extremos, como la costa cantábrica o las cumbres." if SUN_PW else
+       f"Las horas de sol son las normales 1991-2020 de las {SUN['stations']} estaciones de AEMET que miden insolación, interpoladas entre ellas: los valles y las nieblas locales se suavizan.") if SUN else "No hay horas de sol fiables a escala nacional, así que no hay lente de sol (dolor)."),
+        "Rendimientos del juego (Comida, Producción, Oro...) son índices por percentiles construidos con datos reales: las reglas están en «Cómo se calcula cada rendimiento», más arriba.",
+        "La cuadrícula solo cubre España: Andorra y Gibraltar se quedan fuera y Portugal y Francia salen de fondo como «Aquí hay dragones» y «Aquí hay franceses», como en los mapas antiguos. Canarias va en su recuadro aparte, como en el mapa del tiempo.",
+        "Las visitas a monumentos vienen de memorias oficiales de cada institución y de años distintos; las fiestas, vinos y spots meme son listas curadas.",
+    ],
+    "jokes": [
+        "Portugal: aquí hay dragones.",
+        "Francia: aquí hay franceses. Mismo peligro, mejor queso.",
+        "Sí, Teruel existe. Lo hemos comprobado con datos del INE.",
+        "Ningún cuñado fue consultado para calcular las correlaciones (aunque él dice que ya lo sabía).",
+        "La abuela insiste en que pongamos una lente de '¿has comido?'. Seguimos buscando la fuente oficial.",
+        "Si tu pueblo no tiene bar en el mapa, no es culpa del pueblo: es que nadie lo ha mapeado en OSM. Arréglalo.",
+        "Kilómetro Cero = hexágono 0,0. Todo empieza en Sol, incluidos los atascos.",
+    ],
+    "droppedLenses": DROPPED_LENSES,
+    "counts": {
+        "hexágonos": N, "municipios": len(CODES), "provincias": len(PCODES), "ciudades": len(CITIES), "maravillas": len(WONDERS),
+        "lentes": len(LENSES), "fuentes": len(SOURCES), "habitantes": int(round(SPAIN_POP)),
+        "bares": len(OSMP["bars"]), "iglesias": len(OSMP["churches"]), "rotondas": len(OSMP["roundabouts"]),
+        "castillos": len(OSMP["castles"]), "aerogeneradores": len(OSMP["windTurbines"]),
+        "terremotos en tierra": int(quakesH.sum()),  # the catalogue (len(CLP["quakes"])) also has offshore and northern-Morocco quakes
+        "incendios": len(CLP["fires"]),
+    },
+}
+
+# ------------------------------------------------------------------ write + validate
+FILES = {"hexes": hexes, "geo": geo_out, "cities": CITIES, "wonders": WONDERS, "lenses": LENSES, "advisors": ADV,
+         "explorer_munis": ex_munis, "explorer_provs": ex_provs, "meta": meta}
+sizes = {}
+for k, v in FILES.items():
+    p = os.path.join(SITE, k + ".json")
+    s = json.dumps(v, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(s)
+    sizes[k] = os.path.getsize(p)
+    json.loads(open(p, encoding="utf-8").read())
+
+errs = []
+for l in LENSES:
+    if l["field"] and l["field"] not in cols:
+        errs.append("lens field missing " + l["key"])
+for k, v in cols.items():
+    if len(v) != N:
+        errs.append(f"col {k} length {len(v)}")
+for c in CITIES:
+    if not (0 <= c["hex"] < N):
+        errs.append("bad city hex " + c["id"])
+for w in WONDERS:
+    if not (0 <= w["hex"] < N):
+        errs.append("bad wonder hex " + w["id"])
+    if w["city"] and w["city"] not in CITY_BY:
+        errs.append("wonder city not a city " + w["id"])
+for a in ADV:
+    for it in a["items"]:
+        if it["hex"] is not None and not (0 <= it["hex"] < N):
+            errs.append("bad advisor hex")
+        if it["city"] is not None and it["city"] not in CITY_BY:
+            errs.append(f"advisor city not in cities: {it['city']} ({a['key']})")
+madrid = CITY_BY["28079"]["pop"]
+if not (3.2e6 < madrid < 3.7e6):
+    errs.append(f"Madrid pop {madrid}")
+if not (47e6 < SPAIN_POP < 50e6):
+    errs.append(f"Spain pop {SPAIN_POP}")
+if not (47e6 < sum(cols["pop"]) < 50e6):
+    errs.append(f"hex pop sum {sum(cols['pop'])}")
+total = sum(sizes.values())
+print("\n=== VALIDATION ===")
+print("files:", ", ".join(f"{k}.json {v / 1e6:.2f} MB" for k, v in sizes.items()), f"| total {total / 1e6:.2f} MB")
+print(f"hexes {N}, hex cols {len(cols)}, cities {len(CITIES)} (tiers {dict(Counter(c['tier'] for c in CITIES))}), wonders {len(WONDERS)}, lenses {len(LENSES)} "
+      f"(meme {sum(1 for l in LENSES if l['group'] == 'meme')}), advisors {len(ADV)} ({[len(a['items']) for a in ADV]})")
+print(f"Madrid pop {madrid:,}; Spain {SPAIN_POP:,.0f}; hex pop sum {sum(cols['pop']):,}; Barcelona {CITY_BY['08019']['pop']:,}")
+print(f"cities with epithet {sum(1 for c in CITIES if c['epithet'])}, districts avg {np.mean([len(c['districts']) for c in CITIES]):.1f}")
+for l in LENSES:
+    if l["field"]:
+        v = np.array([x for x in cols[l["field"]] if x is not None], float)
+        print(f"  lens {l['key']:12s} {l['field']:15s} n={len(v):5d} min={v.min():.4g} med={np.median(v):.4g} max={v.max():.4g}")
+if total > 12e6:
+    errs.append(f"total size {total / 1e6:.1f} MB > 12 MB")
+print("ERRORS:", errs if errs else "none")
+with open(os.path.join(CACHE, "build_log.txt"), "w", encoding="utf-8") as f:
+    f.write("\n".join(LOG + ["ERRORS: " + repr(errs)]))
