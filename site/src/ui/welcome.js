@@ -35,6 +35,17 @@
       if (T.explorer && T.explorer.isOpen && T.explorer.isOpen()) A.closeExplorer();
       if (U.isMobile()) { A.closeSheets(); A.closeCity(); }
     }
+    /** where map.js writes the peninsula's «Océano Atlántico»: its first spot, centred on the label point (map.js, sea labels) */
+    let measure = null;
+    function seaRect() {
+      const sl = ((DATA.geo && DATA.geo.seaLabels) || []).find((s) => !s.inset && /Atl/.test(s.text)), M = T.map;
+      if (!sl) return null;
+      const v = M.view, fs = Math.round(Math.max(12, Math.min(22, M.hexPx() * 2.8)));
+      if (!measure) measure = document.createElement("canvas").getContext("2d");
+      measure.font = `italic ${fs}px "IM Fell English", Georgia, serif`;
+      const w = measure.measureText(sl.text).width + sl.text.length * 1.5, x = sl.x * v.s + v.ox, y = v.oy - sl.y * v.s;
+      return { x0: x - w / 2, y0: y - fs / 2, x1: x + w / 2, y1: y + fs / 2 };
+    }
     /** portrait phones: the card covers the Canarias box (moved under Andalucía). Its title, which map.js writes 8 px above
      * the box at 12-20 px, must not be left loose over the card's edge: the card reaches up over it (--wl-reach) */
     let reach = 0, fitKey = "";
@@ -42,16 +53,57 @@
       const ins = ((DATA.hexes && DATA.hexes.insets) || [])[0], M = T.map;
       // desktop: the card stands over the Atlantic, right above the box. Measured, not by window height: it drops lines
       // (data-short "1": the extra line; "1 2": the buttons' notes too; "1 2 3": the kicker and the foot; "1 2 3 4": the
-      // label, the buttons in a row) until it ends 6 px above the title and needs no scroll bar
-      const v = M.view, b = ins && ins.box, key = !card.hidden && b && !U.isMobile() ? [v.s, v.ox, v.oy, innerWidth, innerHeight].join() : "";
+      // label, the buttons in a row; "… 5": tighter) until it ends 6 px above the title and needs no scroll bar. It also
+      // narrows to keep clear of the banners on its right and starts under the «Océano Atlántico» label when that still fits.
+      // Portrait phones: the card at the bottom drops lines (1: kicker and foot; 2: label; 3: tighter; 4: the motto; 5, the
+      // low phones: one line, the three ways in beside the ×) to end under the box.
+      // The key follows the view, the window and each label render of the map (M._lastRenderMs)
+      const v = M.view, b = ins && ins.box, mob = U.isMobile(), portrait = mob && window.innerWidth < window.innerHeight;
+      const key = !card.hidden && b && (!mob || portrait) ? [v.s, v.ox, v.oy, innerWidth, innerHeight, M._lastRenderMs].join() : "";
       if (key !== fitKey) {
         fitKey = key;
-        let lvl = 0, short = "";
         card.removeAttribute("data-short");
+        card.style.removeProperty("--wl-top");
+        card.style.removeProperty("--wl-w");
         if (key) {
-          const title = v.oy - b[3] * v.s - 8 - Math.round(Math.max(12, Math.min(20, M.hexPx() * 2.4))), x0 = b[0] * v.s + v.ox - 7, x1 = b[2] * v.s + v.ox + 7;
-          const clash = () => { const r = card.getBoundingClientRect(); return (r.right > x0 && r.left < x1 && r.bottom > title - 6 && r.top < v.oy - b[1] * v.s + 7) || card.scrollHeight > card.clientHeight + 1; };
-          while (lvl < 4 && clash()) { short += (lvl++ ? " " : "") + lvl; card.setAttribute("data-short", short); }
+          const fs = Math.round(Math.max(12, Math.min(20, M.hexPx() * 2.4)));
+          const title = v.oy - b[3] * v.s - 8 - fs, bottom = v.oy - b[1] * v.s + 7, x0 = b[0] * v.s + v.ox - 7, x1 = b[2] * v.s + v.ox + 7;
+          const clash = () => { const r = card.getBoundingClientRect(); return (r.right > x0 && r.left < x1 && r.bottom > title - 6 && r.top < bottom) || card.scrollHeight > card.clientHeight + 1; };
+          const shorten = (max) => {
+            let lvl = 0, short = "";
+            card.removeAttribute("data-short");
+            while (lvl < max && clash()) { short += (lvl++ ? " " : "") + lvl; card.setAttribute("data-short", short); }
+            return !clash();
+          };
+          if (portrait) shorten(5);
+          else {
+            // banners whose left end falls between 210 px and the card's edge (+8), above the box's title (what is lower is
+            // left to the lines it drops; a banner already under the narrowest card is no reason to narrow it)
+            const r0 = card.getBoundingClientRect(), y1 = Math.min(r0.bottom, title - 6), deep = new Set();
+            let edge = Infinity;
+            if (typeof M.hitLabel === "function") {
+              for (let x = r0.left + 210; x <= r0.right + 8 && edge === Infinity; x += 3) {
+                for (let y = r0.top; y < y1; y += 5) {
+                  const h = M.hitLabel(x, y);
+                  if (!h) continue;
+                  if (x === r0.left + 210) deep.add(h.id); else if (!deep.has(h.id)) { edge = x; break; }
+                }
+              }
+            }
+            // the Canarias title first: narrow and under the sea label; narrow; under the label; as it was
+            const sea = seaRect(), narrow = edge < Infinity ? Math.max(210, Math.floor(edge - 8 - r0.left)) : 0;
+            for (const [w, s] of (narrow ? [[narrow, true], [narrow, false]] : []).concat([[0, true], [0, false]])) {
+              if (w) card.style.setProperty("--wl-w", w + "px"); else card.style.removeProperty("--wl-w");
+              card.style.removeProperty("--wl-top");
+              card.removeAttribute("data-short");
+              if (s) {
+                const r1 = card.getBoundingClientRect();
+                if (!sea || !(sea.x1 > r1.left && sea.x0 < r1.right && sea.y1 + 6 > r1.top && sea.y0 < r1.bottom)) continue;
+                card.style.setProperty("--wl-top", Math.ceil(sea.y1 + 6) + "px");
+              }
+              if (shorten(5)) break;
+            }
+          }
         }
       }
       let want = 0;

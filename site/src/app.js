@@ -17,6 +17,7 @@
   let DATA = {}, cols, enums, provNames = {}, ccaaNames = Object.assign({}, CCAA_NAMES), cityById = new Map(), wonderById = new Map();
 
   // ---------------------------------------------------------------- load
+  const missing = []; // optional files that did not load: the boot says so in plain words (missingToast)
   async function getJSON(name, optional) {
     try {
       const r = await fetch("data/" + name, { cache: "no-cache" });
@@ -25,10 +26,23 @@
     } catch (e) {
       if (!optional) throw new Error(`No se pudo cargar data/${name}: ${e.message}`);
       console.warn("[taifas] opcional no disponible:", name, e.message);
+      missing.push(name);
       return null;
     }
   }
+  const MISSING_NAMES = { "geo.json": "las fronteras y los rótulos", "cities.json": "las ciudades", "wonders.json": "las maravillas",
+    "lenses.json": "las lentes", "advisors.json": "los asesores", "meta.json": "las fuentes y los avisos",
+    "explorer_munis.json": "el Explorador", "explorer_provs.json": "el Explorador" };
+  function missingToast() {
+    const names = Array.from(new Set(missing.map((f) => MISSING_NAMES[f] || f)));
+    if (!names.length) return;
+    const list = names.length > 1 ? names.slice(0, -1).join(", ") + " y " + names[names.length - 1] : names[0];
+    const verb = names.length > 1 || /^(los|las) /.test(names[0]) ? "faltan" : "falta"; // «falta el Explorador»
+    A.toast(`El reino ha llegado a medias: ${verb} ${list}. Recarga la página para tenerlo entero.`, 9000);
+  }
   async function boot() {
+    // the page is a fragment that lands in the document's body (build.py): the tab's icon and the description only count in its head
+    if (document.head) document.querySelectorAll('link[rel~="icon"], meta[name="description"]').forEach((el) => { if (el.parentNode !== document.head) document.head.appendChild(el); });
     try {
       const [hexes, geo, cities, wonders, lenses, advisors, meta, exM, exP] = await Promise.all([
         getJSON("hexes.json"), getJSON("geo.json", true), getJSON("cities.json", true), getJSON("wonders.json", true),
@@ -69,6 +83,8 @@
       if (U.isMobile()) ["lensPanel", "inspector"].forEach((id) => { if ($(id).classList.contains("collapsed")) A.setCollapsed(id, false, true); });
       A.updateFitRect();
       followInsetPlacement();
+      // the untouched map again after ⌂ / «0» (the link has no v=): map.js refits on resize only a map never touched
+      if (!A.userMoved && !(A.fichaCam && A.fichaCam.held())) M.fit(false);
     });
     moveInsetBelow(DATA, insetBelowWanted());
     M.init($("map"), DATA);
@@ -84,6 +100,7 @@
     A.setupAbout();
     A.setupExplorer();
     if (A.setupWelcome) A.setupWelcome();
+    if (A.setupShare) A.setupShare();
     setupKeys();
     applyHash();
     setupHashSync();
@@ -99,8 +116,9 @@
     setTimeout(() => { $("loading").hidden = true; }, 600);
     // first visit: the welcome «bando» (ui/welcome.js). A shared link that opened a sheet keeps the screen; the bando waits for a later visit
     const firstVisit = U.lsGet("visited", false);
-    const busy = !$("cityView").hidden || $("advisorPanel").classList.contains("open") || T.explorer.isOpen() || A.userMoved; // userMoved: a v= view
+    const busy = !$("cityView").hidden || $("advisorPanel").classList.contains("open") || T.explorer.isOpen() || A.userMoved || !$("modal").hidden; // userMoved: a v= view; modal: al=
     if (!firstVisit && !busy) { U.lsSet("visited", true); if (A.showWelcome) A.showWelcome(); else A.toast("Bienvenido al reino. Pulsa «?» para aprender a leer el mapa."); }
+    missingToast();
     T.app = { S, DATA, openCity: A.openCity, flyToHex, highlightMuni };
   }
 
@@ -130,6 +148,15 @@
     if (A.hideWelcome) A.hideWelcome();
   }
   function setupKeys() {
+    // ⌂, «0» and Inicio go back to the starting view (layout.js / map.js): the map is the untouched one again, so the link
+    // drops v= and the panels refit it. Captured before map.js's own handler, under the same conditions it fits
+    $("zoomFit").addEventListener("click", () => { A.userMoved = false; });
+    window.addEventListener("keydown", (e) => {
+      const k = e.key;
+      if ((k !== "0" && k !== "Home") || e.defaultPrevented || isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey || !$("modal").hidden) return;
+      if (k === "Home" && e.target && e.target.closest && e.target.closest("#explorer, #cityView, .panel")) return;
+      A.userMoved = false;
+    }, true);
     window.addEventListener("keydown", (e) => {
       const modal = !$("modal").hidden, k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if ((e.metaKey || e.ctrlKey) && !e.altKey && k === "k") { e.preventDefault(); if (!modal) focusSearch(); return; }
@@ -142,48 +169,142 @@
     });
   }
 
-  // ---------------------------------------------------------------- state in the URL hash: #l=bares&c=28079&a=cunado&e=1&v=x,y,hexPx
-  // p=16: the province sheet (INE code), only when no city is open (c= and p= exclude each other)
+  // ---------------------------------------------------------------- state in the URL hash: #l=bares&c=28079&a=cunado&e=1&al=fuentes&v=x,y,hexPx
+  // p=16: the province sheet (INE code), only when no city is open (c= and p= exclude each other). No l=: Terreno.
+  // al=: the Almanaque's open section (ui/help.js), when that file offers A.almanacSection / A.openAlmanac
+  const LINK_KEYS = ["l", "c", "p", "a", "e", "al", "v"];
+  const baseLensKey = () => { const b = S.lenses.find((l) => l.group === "base") || S.lenses[0]; return b ? b.key : null; };
   function stateHash() {
     const p = [];
-    if (S.lens) p.push("l=" + encodeURIComponent(S.lens.key));
+    if (S.lens && S.lens.key !== baseLensKey()) p.push("l=" + encodeURIComponent(S.lens.key));
     if (S.cityId) p.push("c=" + encodeURIComponent(S.cityId));
     else if (S.provId) p.push("p=" + encodeURIComponent(S.provId));
     if (S.advisor && $("advisorPanel").classList.contains("open")) p.push("a=" + encodeURIComponent(S.advisor));
     if (T.explorer && T.explorer.isOpen && T.explorer.isOpen()) p.push("e=1");
+    if (A.almanacSection && !$("modal").hidden) { const al = A.almanacSection(); if (al) p.push("al=" + encodeURIComponent(al)); }
     // an untouched map is left out: whoever opens the link gets Spain fitted to their own screen
     if (A.userMoved) { const v = M.getView(), d = insetLinkShift(v.x, v.y, true); p.push("v=" + Math.round(d.x) + "," + Math.round(d.y) + "," + v.hexPx.toFixed(2)); }
     return p.join("&");
   }
-  let lastHash = null, hashT = 0, linkView = null; // linkView: the v= view applied from a link and the screen view it gave
+  /** document.title follows the view («Sevilla · Bares · TAIFAS»), so the browser's history tells the steps apart */
+  const shortLens = (l) => String(l.label || l.key).replace(/\s*\(.*\)\s*$/, "").replace(/\s+por\s.*$/, "");
+  function viewParts() {
+    const parts = [], c = S.cityId && cityById.get(S.cityId);
+    if (c) parts.push(c.name); else if (S.provId && provNames[S.provId]) parts.push(provNames[S.provId]);
+    if (S.lens && S.lens.key !== baseLensKey()) parts.push(shortLens(S.lens));
+    const a = S.advisor && $("advisorPanel").classList.contains("open") && DATA.advisors.find((x) => x.key === S.advisor);
+    if (a) parts.push(a.name);
+    if (T.explorer && T.explorer.isOpen && T.explorer.isOpen()) parts.push("Explorador");
+    return parts;
+  }
+  function updateTitle() {
+    const p = viewParts(), t = p.length ? p.join(" · ") + " · TAIFAS" : "TAIFAS · España en hexágonos";
+    if (document.title !== t) document.title = t;
+  }
+  // History: a change of place (lens, city or province, advisor, explorer, the Almanaque opening or closing) is a new
+  // step that Back undoes; camera moves only rewrite the current step. Without pushState (some frames), replaceState.
+  const placeOf = (h) => (h || "").split("&").filter((kv) => kv && kv.slice(0, 2) !== "v=").map((kv) => (kv.slice(0, 3) === "al=" ? "al" : kv)).join("&");
+  let lastHash = null, hashT = 0, linkView = null, navRaw = null; // linkView: the v= view applied from a link and the screen view it gave
   const sameView = (a, b) => Math.abs(a.s / b.s - 1) < 1e-3 && Math.abs(a.ox - b.ox) < 1 && Math.abs(a.oy - b.oy) < 1;
-  function writeHash() {
+  /** replaceOnly: the address already shows this step (boot, Back / Forward): any difference is written over it */
+  function writeHash(replaceOnly) {
     clearTimeout(hashT);
     hashT = 0;
     const h = stateHash();
     if (h === lastHash) return;
+    const push = !replaceOnly && lastHash !== null && placeOf(h) !== placeOf(lastHash);
     lastHash = h;
-    try { history.replaceState(history.state, "", h ? "#" + h : location.pathname + location.search); } catch (e) { /* sandboxed frame */ }
+    navRaw = null;
+    const url = h ? "#" + h : location.href.split("#")[0];
+    let done = false;
+    if (push) try { history.pushState(null, "", url); done = true; } catch (e) { /* no new steps in this frame: replace */ }
+    if (!done) try { history.replaceState(history.state, "", url); } catch (e) { /* sandboxed frame */ }
+    updateTitle();
   }
-  function applyHash() {
+  function parseHash(s) {
+    const h = {};
+    String(s || "").replace(/^#/, "").split("&").forEach((kv) => {
+      const i = kv.indexOf("=");
+      if (i > 0) try { h[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); } catch (e) { /* bad escape: skip it */ }
+    });
+    return h;
+  }
+  /** apply the whole state of a hash. On boot (no event) a hash naming nothing keeps the defaults (the remembered lens);
+   * a link, a paste, Back or Forward apply all of it: what it does not name is closed and no l= means Terreno */
+  function applyHash(e, raw) {
     try {
-      const h = {};
-      (location.hash || "").replace(/^#/, "").split("&").forEach((kv) => {
-        const i = kv.indexOf("=");
-        if (i > 0) try { h[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); } catch (e) { /* bad escape: skip it */ }
-      });
-      if (h.l && S.lenses.some((l) => l.key === h.l) && (!S.lens || S.lens.key !== h.l)) A.setLens(h.l);
-      if (h.e === "1" && !T.explorer.isOpen() && !$("btnExplorer").hidden) $("btnExplorer").click();
-      if (h.a && h.a !== S.advisor && DATA.advisors.some((a) => a.key === h.a)) { S.advisor = h.a; A.renderAdvisorBar(); A.renderAdvisor(); A.openSheet("advisorPanel"); }
-      const city = !!h.c && cityById.has(h.c);
-      if (city && h.c !== S.cityId) A.openCity(h.c);
-      else if (!city && h.p && h.p !== S.provId && provNames[h.p] && A.openProvince) A.openProvince(h.p);
-      const v = (h.v || "").split(",").map(Number);
-      if (v.length === 3 && v.every(isFinite) && v[2] > 0) {
-        A.updateFitRect(); A.userMoved = true; const d = insetLinkShift(v[0], v[1], false); M.setView(d.x, d.y, v[2]);
-        linkView = { x: d.x, y: d.y, px: v[2], at: { s: M.view.s, ox: M.view.ox, oy: M.view.oy } };
-      }
-    } catch (e) { console.warn("[taifas] enlace no válido:", e.message); }
+      const h = parseHash(raw == null ? location.hash : raw), boot = !e;
+      const full = !boot || LINK_KEYS.some((k) => k in h);
+      const lk = h.l && S.lenses.some((l) => l.key === h.l) ? h.l : full ? baseLensKey() : null;
+      if (lk && (!S.lens || S.lens.key !== lk)) A.setLens(lk);
+      // the Almanaque (al=) or the «?» help: a page over everything, closed by a step that does not name it
+      const modalOpen = !$("modal").hidden;
+      if (h.al && A.openAlmanac && (!modalOpen || !A.almanacSection || A.almanacSection() !== h.al)) A.openAlmanac(h.al);
+      // an unknown section opens nothing; without A.almanacSection there is no telling, and the modal is left alone
+      const alShown = !!h.al && (!A.almanacSection || A.almanacSection() === h.al);
+      if (!alShown && !boot && !$("modal").hidden) A.closeModal();
+      const exOpen = T.explorer.isOpen();
+      if (h.e === "1") { if (!exOpen && !$("btnExplorer").hidden) $("btnExplorer").click(); }
+      else if (exOpen && full) A.closeExplorer();
+      const advOpen = $("advisorPanel").classList.contains("open");
+      if (h.a && DATA.advisors.some((a) => a.key === h.a)) {
+        if (h.a !== S.advisor || !advOpen) { S.advisor = h.a; A.renderAdvisorBar(); A.renderAdvisor(); A.openSheet("advisorPanel"); }
+      } else if (advOpen && full) A.closeSheet("advisorPanel");
+      const city = !!h.c && cityById.has(h.c), prov = !city && !!h.p && !!provNames[h.p] && !!A.openProvince;
+      let closed = false;
+      if (city) { if (h.c !== S.cityId) A.openCity(h.c); }
+      else if (prov) { if (h.p !== S.provId) A.openProvince(h.p); }
+      else if (full && !$("cityView").hidden) { A.closeCity(); closed = true; }
+      const v = (h.v || "").split(",").map(Number), hasV = v.length === 3 && v.every(isFinite) && v[2] > 0;
+      const camera = (again) => {
+        if (hasV) {
+          A.updateFitRect(); A.userMoved = true; const d = insetLinkShift(v[0], v[1], false); M.setView(d.x, d.y, v[2]);
+          linkView = { x: d.x, y: d.y, px: v[2], at: { s: M.view.s, ox: M.view.ox, oy: M.view.oy } };
+        } else if (!boot && (A.userMoved || again)) {
+          // this step's map was the untouched one: Spain fitted to the free area again
+          A.userMoved = false; A.updateFitRect();
+          if (!(A.fichaCam && A.fichaCam.held())) M.fit(true);
+        }
+      };
+      camera(false);
+      // a closed ficha puts its own view back a moment later (ui/city.js, returnView): this step's camera has the last word
+      if (closed) Promise.resolve().then(() => camera(true));
+    } catch (err) { console.warn("[taifas] enlace no válido:", err.message); }
+  }
+  /** Back / Forward (popstate) or a hash typed in the address bar (hashchange; after a popstate, its twin is skipped) */
+  function onNav(e) {
+    if (e.type === "hashchange" && location.hash === navRaw) return;
+    const raw = location.hash;
+    clearTimeout(hashT); hashT = 0;
+    applyHash(e, raw);
+    lastHash = raw.replace(/^#/, "");
+    writeHash(true);
+    updateTitle();
+    navRaw = location.hash;
+  }
+  /** A.applyLink(text): a link pasted inside the page (ui/share.js), whole or just the part from «#». A new step (Back
+   * undoes it); false if it names nothing of the kingdom */
+  function applyLink(text) {
+    let s = String(text || "").trim();
+    const i = s.indexOf("#");
+    s = i >= 0 ? s.slice(i + 1) : s.replace(/^\?/, "");
+    s = s.split(/\s/)[0].replace(/[.,;:)>»"']+$/, ""); // pasted from a chat: «…#l=bares&c=41091 mira qué bueno», «…c=41091.», <…>
+    // it must name something that exists (#l=nada&c=99999 names nothing): a lens, city, province, advisor, the explorer,
+    // a view, or a section of the Almanaque (help.js ignores an unknown one)
+    const h = parseHash(s), v = (h.v || "").split(",").map(Number);
+    if (!((h.l && S.lenses.some((l) => l.key === h.l)) || (h.c && cityById.has(h.c)) || (h.p && provNames[h.p]) ||
+      (h.a && DATA.advisors.some((a) => a.key === h.a)) || h.e === "1" || (A.openAlmanac && /^(como|rendimientos|terreno|lentes|recursos|maravillas|fuentes|avisos)$/.test(h.al || "")) ||
+      (v.length === 3 && v.every(isFinite) && v[2] > 0))) return false;
+    writeHash(); // a change still waiting keeps its own step
+    // into the address first: a sheet reads the link's own v= from it (ui/city.js, fichaCam)
+    let inUrl = false;
+    try { history.pushState(null, "", "#" + s); inUrl = true; } catch (e) { try { history.replaceState(history.state, "", "#" + s); inUrl = true; } catch (e2) { /* no history here */ } }
+    applyHash({ type: "paste" }, s);
+    if (inUrl) lastHash = s;
+    writeHash(true);
+    updateTitle();
+    navRaw = location.hash;
+    return true;
   }
   function setupHashSync() {
     // at most 300 ms after the first change: a pending write is not pushed back (the view event fires on every frame,
@@ -192,12 +313,20 @@
     M.on("view", queue); // every frame: pans, zooms, flights, lens redraws
     document.addEventListener("click", queue, true); // panels, advisors, city view, explorer
     window.addEventListener("keyup", queue);
-    window.addEventListener("hashchange", applyHash); // a hash pasted into the address bar (standalone page)
+    window.addEventListener("popstate", onNav); // Back / Forward through the steps
+    window.addEventListener("hashchange", onNav); // a hash pasted into the address bar (standalone page)
+    A.applyLink = applyLink;
+    // the plain map (no hash) is shared as l=terreno: a link that says so, which a paste box can tell from any other text
     A.shareURL = () => {
       writeHash();
-      const h = stateHash(), base = location.href.split("#")[0];
-      return /^(about|data):/.test(base) ? "#" + h : base + (h ? "#" + h : "");
+      const h = stateHash() || "l=" + encodeURIComponent(baseLensKey() || "terreno"), base = location.href.split("#")[0];
+      return /^(about|data):/.test(base) ? "#" + h : base + "#" + h;
     };
+    // the boot leaves the address as it found it if it already says this (a fresh visit keeps no #l=terreno); otherwise
+    // it is corrected in place, never as a new step
+    lastHash = (location.hash || "").replace(/^#/, "");
+    writeHash(true);
+    updateTitle();
   }
 
   // On portrait phones the Canarias box (west of Galicia) makes Spain 1.5x wider than the peninsula, and the map

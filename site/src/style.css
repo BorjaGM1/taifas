@@ -794,3 +794,613 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
 }
 
 /* ===== ronda 1 · mapa ===== */
+
+/* ===== ronda 2 · almanaque ===== */
+
+/* ---- «?»: cómo leer el mapa y la chuleta del general (ratón y teclado, o el dedo), en una pantalla */
+.modal-card.hp { width: min(880px, 100%); }
+.about .hp-read { margin: 4px 0 2px; padding-left: 18px; }
+.hp-read li { margin: 3px 0; font-size: 14.5px; line-height: 1.35; }
+.hp-cheat { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 4px 26px; }
+.hp-col h4 { margin: 2px 0 5px; font: 700 12.5px/1.3 var(--sc); letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
+.hp-col .chuleta-sub { margin: -2px 0 4px; }
+.hp-dl { display: grid; grid-template-columns: fit-content(48%) minmax(0, 1fr); gap: 5px 12px; margin: 0; align-items: baseline; }
+.hp-dl dt { font-weight: 700; color: var(--gold-hi); font-size: 14.5px; line-height: 1.25; }
+.hp-dl dd { margin: 0; font-size: 14.5px; line-height: 1.3; }
+.hp-alm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 14px 0 4px; padding-top: 10px; border-top: 1px solid var(--line); }
+.hp-alm span { font-size: 14px; color: var(--muted); }
+/* the font shorthand of style.css resets the figures to old style: the 0 key read «o» */
+.chuleta kbd { font-variant-numeric: lining-nums; }
+/* short screens (1280×760, phones): tighter, so the cheat sheet and the way to the Almanaque fit without scrolling */
+@media (max-height: 820px), (max-width: 600px) {
+  .about.hp-wrap .about-sub { margin-bottom: 6px; }
+  .about.hp-wrap h3 { margin: 10px 0 4px; }
+  .hp-read li { margin: 1px 0; }
+  .hp-alm { margin-top: 8px; padding-top: 8px; }
+}
+/* touch screens: the keyboard sheet stays hidden (style.css); the heading now leads the gestures */
+@media (hover: none) and (pointer: coarse) { .about #chuleta { display: block; } }
+
+/* ---- Almanaque del Reino: título y pestañas fijos arriba, la sección se desplaza debajo */
+.modal-card.alm { width: min(980px, 100%); height: min(880px, 100%); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.modal-card.alm > .modal-x { position: absolute; top: 12px; right: 12px; margin: 0; float: none; }
+.modal-card.alm > #aboutBody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.alm-wrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.alm-head { flex: none; padding: 16px 24px 0; border-bottom: 1px solid var(--line); background: linear-gradient(180deg, rgba(216, 178, 106, 0.10), rgba(216, 178, 106, 0)); }
+.about .alm-head h2 { font-size: 28px; letter-spacing: 0.06em; line-height: 1.15; padding-right: 52px; }
+.alm-tabs { display: flex; gap: 2px; margin: 8px -8px 0; overflow-x: auto; scrollbar-width: none; }
+.alm-tabs::-webkit-scrollbar { display: none; }
+.alm-tab { flex: none; appearance: none; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; padding: 9px 10px 8px;
+  color: var(--muted); font: 700 14.5px/1.15 var(--body); cursor: pointer; white-space: nowrap; transition: color 0.15s, border-color 0.15s, background 0.15s; }
+.alm-tab:hover { color: var(--text); background: rgba(216, 178, 106, 0.06); }
+.alm-tab[aria-selected="true"] { color: var(--gold-hi); border-bottom-color: var(--gold); background: rgba(216, 178, 106, 0.10); }
+.alm-tab:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.alm-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 14px 24px 26px; overscroll-behavior: contain; }
+.alm-body:focus-visible { outline: 2px solid var(--line-strong); outline-offset: -2px; }
+.about .alm-title { font-family: var(--display); font-weight: normal; font-size: 24px; letter-spacing: 0.02em; text-transform: none; color: var(--gold-hi); margin: 0 0 6px; }
+.alm-body h4 { margin: 18px 0 8px; font: 700 13px/1.3 var(--sc); letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold); }
+.alm-body > p { margin: 6px 0; line-height: 1.45; max-width: 76ch; }
+.alm-sober { color: var(--muted); font-size: 14px; }
+.alm-built { color: var(--dim); font-size: 13.5px; }
+.alm-link { appearance: none; background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-align: left;
+  text-decoration: underline; text-decoration-color: rgba(111, 193, 201, 0.45); text-underline-offset: 2px; }
+.alm-link:hover { text-decoration-color: currentColor; }
+.alm-link:focus-visible, .alm-won:focus-visible, .alm-jump button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.alm-also { color: var(--muted); font-size: 13.5px; line-height: 1.35; }
+
+/* cards (lentes, recursos, fuentes) */
+.alm-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 10px; }
+.alm-card { min-width: 0; padding: 10px 12px 11px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); }
+.alm-card h5 { margin: 0 0 4px; font: 700 16px/1.25 var(--body); color: var(--gold-hi); }
+.alm-card p { margin: 4px 0; font-size: 14.5px; line-height: 1.4; }
+.alm-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin: 6px 0 0; font-size: 13.5px; line-height: 1.35; }
+.alm-dl dt { color: var(--dim); font-family: var(--sc); font-weight: 700; letter-spacing: 0.03em; }
+.alm-dl dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.alm-dl dd b { color: var(--text); }
+.alm-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 9px; }
+.alm-flash { animation: alm-flash 1.6s ease-out; }
+.alm-body [tabindex="-1"]:focus { outline: none; }
+@keyframes alm-flash { 0%, 35% { box-shadow: 0 0 0 2px var(--gold); } 100% { box-shadow: 0 0 0 2px rgba(216, 178, 106, 0); } }
+
+/* rendimientos: una fila por rendimiento, sus componentes con su peso */
+.alm-yields { margin-top: 8px; }
+/* the old class names stay on their new containers (only add, never remove): their old looks from style.css do not apply here */
+.about .alm-yields.yield-legend { display: block; }
+.about .src-list .alm-uses li { margin: 1px 0; }
+.alm-yrow { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 4px 14px; padding: 9px 0; border-top: 1px solid var(--line); }
+.alm-yname { font-family: var(--display); font-size: 19px; color: var(--gold-hi); line-height: 1.2; }
+.about .alm-ycomp { list-style: none; padding: 0; margin: 0; display: grid; gap: 5px; }
+.alm-ycomp li { display: grid; grid-template-columns: 60px 40px minmax(0, 1fr); align-items: baseline; gap: 8px; font-size: 14.5px; line-height: 1.35; }
+.alm-ycomp li.alm-wfull { display: block; }
+.alm-w { position: relative; height: 8px; border-radius: 4px; background: rgba(216, 178, 106, 0.14); align-self: start; margin-top: 0.42em; }
+.alm-w i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--gold); }
+.alm-wt { font-weight: 700; color: var(--text); text-align: right; white-space: nowrap; }
+.alm-wl small { color: var(--muted); font-size: 13px; }
+
+/* terreno y ciudades: tablas con muestra */
+.alm-tw { overflow-x: auto; margin: 8px 0; }
+.alm-table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.alm-table th { text-align: left; font: 700 12.5px/1.3 var(--sc); letter-spacing: 0.05em; color: var(--dim); padding: 4px 8px; border-bottom: 1px solid var(--line-strong); }
+.alm-table td { padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--text); line-height: 1.35; }
+.alm-table td b { color: var(--gold-hi); }
+.alm-sw { display: inline-block; width: 26px; height: 18px; border-radius: 4px; border: 1px solid rgba(0, 0, 0, 0.4); vertical-align: middle; }
+.alm-sym { background: var(--panel); border-color: var(--line); color: var(--gold-hi); text-align: center; font-size: 11px; line-height: 16px; letter-spacing: -0.1em; }
+.alm-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.alm-chips > span { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; }
+
+/* cómo se hizo: el reino en cifras */
+.alm-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.alm-counts div { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+/* the body letter: IM Fell only has old-style figures («8.131» read «8.I3I») */
+.alm-counts b { display: block; font-family: var(--body); font-weight: 700; font-variant-numeric: lining-nums tabular-nums; font-size: 22px; line-height: 1.1; color: var(--gold-hi); }
+.alm-counts span { font-size: 13.5px; color: var(--muted); }
+
+/* recursos */
+.alm-rcards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); }
+.alm-res h5 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
+.alm-ri { font-size: 20px; line-height: 1; }
+.alm-rn { color: var(--text); white-space: nowrap; }
+.alm-rk { margin-left: auto; color: var(--dim); font: 700 12.5px/1 var(--sc); }
+
+/* maravillas: botones que vuelan */
+.alm-wonders { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 6px; }
+.alm-won { appearance: none; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel-2); color: var(--text); font: inherit; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.alm-won:hover { border-color: var(--line-strong); background: rgba(216, 178, 106, 0.08); }
+.alm-won b { color: var(--gold-hi); font-size: 15px; line-height: 1.25; }
+.alm-won span { font-size: 14px; line-height: 1.3; }
+.alm-won small { color: var(--muted); font-size: 13px; line-height: 1.3; }
+
+/* fuentes: tarjetas por tema */
+.alm-jump button { appearance: none; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 999px; padding: 6px 11px;
+  font: 14px/1.2 var(--body); cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.alm-jump button:hover { border-color: var(--line-strong); }
+.alm-jump button b { color: var(--gold-hi); margin-left: 3px; }
+.alm-k { font: 700 12.5px/1.3 var(--sc); letter-spacing: 0.06em; text-transform: uppercase; color: var(--gold); margin-right: 4px; }
+div.alm-k { margin-top: 6px; }
+.about .alm-uses { list-style: none; padding: 0; margin: 2px 0 4px; font-size: 14px; line-height: 1.4; }
+.alm-uses li { margin: 1px 0; }
+.alm-uses li > span { color: var(--dim); }
+.alm-seal { display: inline-block; vertical-align: 2px; margin-left: 4px; padding: 1px 7px; border: 1px solid var(--gold); border-radius: 999px;
+  font: 700 12px/1.4 var(--sc); letter-spacing: 0.05em; color: var(--gold); white-space: nowrap; }
+.alm-out { display: inline-block; margin-top: 8px; font-size: 14px; color: var(--accent); overflow-wrap: anywhere; }
+
+/* avisos y notas */
+.alm-list li { margin: 5px 0; line-height: 1.45; }
+.alm-jokes li { font-family: var(--display-i); font-style: italic; font-size: 16px; }
+.alm-jokes .alm-n { font-family: var(--body); }
+
+/* ---- móvil y táctil: la ayuda y el Almanaque a pantalla completa */
+@media (max-width: 900px), (max-height: 500px) {
+  .modal { padding: 0; }
+  .modal-card, .modal-card.hp, .modal-card.alm { width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; box-shadow: none; }
+  .modal-card:not(.alm) { padding: calc(12px + var(--safe-t)) var(--safe-r) calc(18px + var(--safe-b)) var(--safe-l); }
+  .modal-card.alm > .modal-x { top: calc(6px + var(--safe-t)); right: max(6px, env(safe-area-inset-right, 0px)); }
+  .alm-head { padding: calc(8px + var(--safe-t)) var(--safe-r) 0 var(--safe-l); }
+  .about .alm-head h2 { font-size: 23px; min-height: 40px; display: flex; align-items: center; padding-right: 50px; }
+  .alm-tabs { margin: 2px 0 0; }
+  .alm-tab { font-size: 14px; padding: 9px 8px; min-height: 40px; }
+  .alm-tl-x { display: none; }
+  .alm-body { padding: 12px var(--safe-r) calc(24px + var(--safe-b)) var(--safe-l); }
+  .about .alm-title { font-size: 21px; }
+}
+@media (max-width: 900px) and (hover: none), (max-height: 500px) and (hover: none) { #btnAlmanac { padding: 0 6px; } }
+/* top bar: «Compartir» and «Almanaque» left the search box narrow. Wherever the label «Almanaque» would push the hint
+   «Buscar municipio o taifa…» out of its box (it needs a 234 px box: 961–987 px, and 1181–1389 px with the turn label and the
+   motto), the Almanaque goes by its icon, as Compartir (name kept in aria-label and title). Where the box is still short
+   (1181–1258 px, both buttons already icons) the hint ends in «…» instead of a letter cut in half. Phones: while the box has
+   the focus, both buttons step aside so the name being typed fits (159 px at 375, as before them); at rest «Buscar…» only
+   fits beside them from 418 px, so up to 424 px (a little margin) the magnifier stands alone and the hint comes back with
+   the focus */
+@media (min-width: 961px) and (max-width: 1000px), (min-width: 1181px) and (max-width: 1400px) { #btnAlmanac .lbl { display: none; } }
+#search { text-overflow: ellipsis; }
+@media (max-width: 600px) { .search-wrap:focus-within ~ .top-actions > #btnShare, .search-wrap:focus-within ~ .top-actions > #btnAlmanac { display: none; } }
+@media (max-width: 424px) { .search-wrap:not(:focus-within) #search::placeholder { color: transparent; } }
+/* phones in landscape: the gestures in two pairs per row and the motto beside the title, so the cheat sheet fits in sight */
+@media (max-height: 500px) and (min-width: 640px) {
+  .hp-dl { grid-template-columns: fit-content(22%) minmax(0, 1fr) fit-content(22%) minmax(0, 1fr); }
+  .about.hp-wrap h2 { font-size: 26px; display: inline-block; margin-right: 12px; }
+  .about.hp-wrap .about-sub { display: inline-block; }
+}
+/* portrait phones: the eight tabs in two rows of four, all in sight (no swipe to reach Fuentes) */
+@media (max-width: 600px) {
+  .alm-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: visible; }
+  .alm-tab { white-space: normal; text-align: center; padding: 4px 2px; font-size: 13.5px; line-height: 1.1; }
+  .alm-yrow { grid-template-columns: 1fr; }
+}
+
+/* ---- integración de la ronda · the narrowest phones (320 px): with five things in the bar the brand lost its «S» under the
+   search box. There the Almanaque is reached from «?» (its «📜 Almanaque del Reino» button), and the bar keeps Compartir */
+@media (max-width: 340px) { #btnAlmanac { display: none; } }
+
+/* ===== ronda 2 · asesores ===== */
+
+/* ---- desktop: «Las cuentas» need the advisor column at its full 480 px where the window has room for it (r2-ciudad.css
+   narrows the shared --city-w below 1500 px for the fichas; a ficha opened over the advisor keeps its own width) */
+@media (min-width: 1280px) { body.adv-open:not(.city-open) { --city-w: min(480px, calc(100vw - 32px)); } }
+
+/* ---- the phrases: «ver en el mapa →» at the end of the text instead of a column of its own (more phrase per line) */
+.adv-items { gap: 5px; }
+.adv-items li { padding: 6px 10px; font-size: 14.5px; line-height: 1.3; }
+.adv-items li .go { float: none; margin-left: 2px; font-size: 12.5px; white-space: nowrap; }
+.adv-quote { margin: 8px 0; }
+.adv-caveat { margin: 0 0 8px; color: var(--muted); font-size: 14px; font-style: italic; }
+.adv-corr { cursor: pointer; }
+.adv-corr:hover { border-color: var(--line-strong); background: rgba(216, 178, 106, 0.08); }
+.adv-proof { display: block; margin-top: 6px; }
+
+/* ---- «Pintar el mapa con…»: the advisor's lenses, one row that slides sideways */
+.adv-lenses { display: flex; align-items: center; gap: 5px; margin: 6px 0 2px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+.adv-lenses::-webkit-scrollbar { display: none; }
+.adv-lenses.ov-r { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+.adv-lens-l { flex: none; color: var(--muted); font-size: 12.5px; margin-right: 1px; }
+.adv-lens { flex: none; appearance: none; cursor: pointer; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line);
+  background: rgba(236, 226, 204, 0.05); color: var(--text); font-size: 13px; line-height: 1.2; transition: background .15s, border-color .15s, color .15s; }
+.adv-lens:hover { border-color: var(--line-strong); }
+.adv-lens.on { background: linear-gradient(#f1e4c4, #dcc898); border-color: var(--gold); color: #2a2014; }
+.adv-lens:focus-visible, .adv-row:focus-visible, .adv-ex:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* ---- «Las cuentas»: three stamps, rankings with a gold bar, the small print */
+.adv-acc { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.adv-h { font-family: var(--display); font-size: 19px; color: var(--gold-hi); margin: 0 0 8px; }
+.adv-h small { font-family: var(--body); font-size: 13px; color: var(--muted); margin-left: 4px; }
+.adv-stamps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.adv-stamp { position: relative; text-align: center; padding: 7px 4px 6px; border-radius: 9px; border: 1px solid var(--line-strong);
+  background: radial-gradient(circle at 50% 0, rgba(216, 178, 106, 0.16), rgba(216, 178, 106, 0.03) 70%); }
+.adv-stamp::before { content: ""; position: absolute; inset: 2px; border: 1px dashed rgba(216, 178, 106, 0.22); border-radius: 7px; pointer-events: none; }
+.adv-stamp b { display: block; font-family: var(--display-i); font-weight: normal; font-size: 20px; line-height: 1.1; color: var(--gold-hi); }
+.adv-stamp b i { font-style: normal; font-size: 15px; white-space: nowrap; }
+.adv-stamp span { display: block; font-size: 12.5px; line-height: 1.2; color: var(--text); margin-top: 2px; }
+.adv-stamp small { display: block; font-size: 11.5px; line-height: 1.2; color: var(--dim); margin-top: 2px; }
+.adv-list { margin-top: 10px; }
+.adv-lt { margin: 0 0 3px; font-weight: 700; font-size: 14px; line-height: 1.25; color: var(--gold); }
+.adv-lt small { font-weight: normal; font-size: 12px; color: var(--muted); }
+.adv-rank { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+.adv-rh { font-family: var(--sc); font-weight: 700; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); margin: 1px 0 1px; }
+.adv-rank ol { list-style: none; margin: 0; padding: 0; }
+.adv-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; column-gap: 4px; align-items: baseline; padding: 1px 3px 2px; border-radius: 4px;
+  font-size: 13.5px; line-height: 1.2; cursor: pointer; }
+.adv-row .rk { color: var(--dim); font-size: 12px; text-align: right; }
+.adv-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adv-row .vl { color: var(--gold-hi); white-space: nowrap; }
+.adv-row .bar { grid-column: 2 / -1; height: 3px; margin-top: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, transparent var(--a), var(--gold) var(--a), var(--gold) var(--b), transparent var(--b)), rgba(255, 255, 255, 0.06); }
+.adv-row.neg .bar { background: linear-gradient(90deg, transparent var(--a), rgba(216, 178, 106, 0.5) var(--a), rgba(216, 178, 106, 0.5) var(--b), transparent var(--b)), rgba(255, 255, 255, 0.06); }
+.adv-row:hover, .adv-items li.link.adv-hot, .adv-row.adv-hot { background: rgba(216, 178, 106, 0.12); }
+.adv-items li.link.adv-hot { border-color: var(--line-strong); }
+.adv-row.adv-hot .nm { color: var(--gold-hi); }
+.adv-items li.adv-cur { border-color: var(--gold); }
+.adv-row.adv-cur { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.adv-foot { display: flex; align-items: center; gap: 10px; min-height: 24px; margin-top: 2px; }
+.adv-extra { flex: 1 1 0; min-width: 0; list-style: none; margin: 0; padding: 0; }
+.adv-extra .adv-row { cursor: default; }
+.adv-ex { flex: none; margin-left: auto; appearance: none; border: 0; background: transparent; padding: 3px 0; color: var(--gold); font-size: 13px; cursor: pointer; }
+.adv-ex:hover { color: var(--gold-hi); text-decoration: underline; }
+.adv-fine { margin-top: 12px; font-size: 13px; color: var(--muted); }
+.adv-fine summary { cursor: pointer; color: var(--gold); font-size: 13.5px; }
+.adv-fine ul { margin: 6px 0 4px; padding-left: 18px; }
+.adv-fine li { margin: 3px 0; line-height: 1.3; }
+.adv-src { margin: 4px 0 0; font-size: 12px; line-height: 1.3; color: var(--dim); }
+@media (max-width: 520px) {
+  .adv-rank { grid-template-columns: 1fr; }
+  .adv-rank > div + div { margin-top: 4px; }
+}
+
+/* ---- the parchment label on arrival («ver en el mapa»): over the place, gone when the map moves. z 14 and appended last
+   to #app: over the legend and the zoom buttons (z 14, earlier in the page), under every panel (15 and up) */
+.adv-cartela { position: fixed; z-index: 14; pointer-events: none; max-width: min(320px, calc(100vw - 16px)); padding: 4px 10px 5px; border-radius: 7px;
+  background: linear-gradient(#f1e4c4, #dcc898); border: 1px solid var(--gold); color: #2a2014; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  font-size: 14px; line-height: 1.25; text-align: center; }
+.adv-cartela b { font-family: var(--sc); font-weight: 800; }
+.adv-cartela::after { content: ""; position: absolute; left: var(--tip-x, 50%); top: 100%; margin-left: -6px; border: 6px solid transparent; border-top-color: #dcc898; }
+.adv-cartela.below::after { top: auto; bottom: 100%; border-top-color: transparent; border-bottom-color: #f1e4c4; }
+
+/* ---- desktop: who each one is, over its avatar in the dock */
+.adv-hint { position: fixed; z-index: 20; pointer-events: none; max-width: 240px; padding: 6px 10px; border-radius: 8px; text-align: center;
+  background: var(--panel-solid); border: 1px solid var(--line-strong); box-shadow: var(--shadow); font-size: 13px; line-height: 1.25; }
+.adv-hint b { display: block; font-family: var(--display); font-weight: normal; font-size: 16px; color: var(--gold-hi); }
+.adv-hint span { display: block; color: var(--text); }
+
+/* ---- phones */
+.adv-picker .ar, .adv-hrole { display: none; }
+@media (max-width: 900px), (max-height: 500px) {
+  /* before choosing: three by three, each with what it talks about */
+  .adv-picker { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 6px; }
+  .adv-picker:not(.adv-strip) .adv-btn .an { font-size: 13px; line-height: 1.1; color: var(--text); }
+  .adv-picker .ar { font-size: 12.5px; line-height: 1.15; color: var(--muted); text-align: center; max-width: 100%;
+    overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+  /* chosen: what it talks about goes with the title, above the strip (ui/advisors.js puts it in the header) */
+  .adv-hrole:not([hidden]) { display: block; flex: 1 1 100%; order: 2; margin-top: -4px; color: var(--muted); font-size: 13px; line-height: 1.2; }
+  #advisorPanel[data-level="peek"] .adv-hrole { display: none; }
+  #advisorPanel.adv-chosen #advBody > .adv-role { display: none; }
+  /* chosen: a strip of one row that slides sideways */
+  .adv-picker.adv-strip { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; padding: 0 8px 6px; }
+  .adv-picker.adv-strip::-webkit-scrollbar { display: none; }
+  .adv-picker.adv-strip .adv-btn { flex: none; width: 64px; }
+  .adv-picker.adv-strip .adv-btn .av { width: 34px; height: 34px; font-size: 18px; }
+  .adv-picker.adv-strip .adv-btn .an { -webkit-line-clamp: 1; line-clamp: 1; font-size: 10.5px; }
+  .adv-picker.adv-strip .ar { display: none; }
+  /* fingers: the lens chips take taps 36 px tall through their row's padding (the row keeps its height, so the first
+     phrase stays in sight); the ranking rows and «Ver las 52…» grow to 36 px (they live below the fold) */
+  .adv-lenses { padding: 6px 0; margin: 0 0 -6px; }
+  .adv-lens { position: relative; }
+  .adv-lens::after { content: ""; position: absolute; inset: -6px -2px; }
+  .adv-row { min-height: 36px; align-content: center; }
+  .adv-ex { min-height: 36px; }
+  /* «ver en el mapa»: the sheet down to a tab with the phrase (ui/advisors.js puts it in the header, which the tab's height measures) */
+  #advisorPanel .panel-head { flex-wrap: wrap; row-gap: 4px; }
+  #advisorPanel .panel-head h2 { flex: 1 1 0; min-width: 0; }
+  .adv-tab { flex: 1 1 100%; order: 3; cursor: pointer; }
+  .adv-tab-t { font-size: 14px; line-height: 1.3; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; }
+  .adv-tab-nav { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; }
+  .adv-tab-nav .btn { min-height: 40px; padding: 6px 12px; font-size: 14px; }
+  .adv-tab-nav .btn:disabled { opacity: 0.4; cursor: default; }
+}
+/* portrait phones: a chosen advisor opens at half the screen, so a third of the map stays in sight */
+@media (max-width: 900px) and (min-height: 501px), (max-width: 900px) and (max-aspect-ratio: 1/1) {
+  #app #advisorPanel.adv-chosen:not([data-level]) { max-height: 50vh; }
+}
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  .adv-quote { font-size: 16px; margin: 6px 0; }
+  /* the Explorer on a phone on its side («Demuéstramelo» lands here): search beside the title, X and Y on one row,
+     table and chart side by side; stacked as in portrait they got 0 and 27 px of the 330 */
+  .ex-head { padding-top: 8px; padding-right: 44px; gap: 6px 8px; }
+  .ex-head h2 { font-size: 18px; }
+  .ex-head .btn-x { top: 4px; }
+  #exSearch { order: 0; flex: 1 1 160px; min-width: 0; height: 34px; }
+  .ex-axis { order: 1; flex: 1 1 calc(50% - 8px); }
+  .ex-sel select { height: 34px; }
+  .ex-corr { font-size: 12px; padding-bottom: 4px; }
+  .ex-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: minmax(0, 1fr); gap: 8px; padding-bottom: 6px; }
+}
+
+/* ---- windows up to 900 px tall (1280×760, 1366×768, 1440×900): a little less air between the phrases, so the three
+   stamps and the first ranking fit */
+@media (min-width: 901px) and (max-height: 920px) {
+  .adv-items { gap: 4px; }
+  .adv-items li { padding: 4px 10px; }
+  .adv-quote { margin: 6px 0; }
+  .adv-acc { margin-top: 10px; padding-top: 8px; }
+  .adv-h { margin-bottom: 6px; }
+  .adv-stamp { padding: 5px 4px 4px; }
+  .adv-list { margin-top: 8px; }
+}
+
+/* ---- integración de la ronda: the panel's inner filete (.panel::before) scrolled away with the content now that every
+   advisor scrolls («Las cuentas»); an outline stays put. Phones already hide it (.sheet::before) */
+@media (min-width: 901px) and (min-height: 501px) {
+  #advisorPanel::before { display: none; }
+  #advisorPanel { outline: 1px solid rgba(216, 178, 106, 0.08); outline-offset: -4px; }
+}
+
+/* ===== ronda 2 · ciudad ===== */
+/* (ui/city.js renders the city inside .cvc; province.js reuses #cityView with its own .pv, untouched by these rules) */
+
+/* R2-ciudad-2 · the sheet fits in 400 px: below 1500 px windows the column (and the dock it leaves) is 400 px */
+@media (max-width: 1499px) { :root { --city-w: min(400px, calc(100vw - 32px)); } }
+
+/* the hero scrolls away; a compact bar (tag, name, inhabitants: 44 px) and the anchor strip stick, 90 px at most */
+.cvc .cv-hero { position: relative; top: auto; z-index: auto; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.cv-mini { position: sticky; top: 0; height: 0; z-index: 2; pointer-events: none; }
+.cv-mini-in { position: absolute; left: 0; right: 0; top: 0; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 56px 0 16px;
+  background: #111822; border-bottom: 1px solid var(--line); visibility: hidden; opacity: 0; transition: opacity .15s, visibility .15s; }
+#cityView.cv-compact .cv-mini-in { visibility: visible; opacity: 1; }
+.cv-mini-tag { flex: none; font-family: var(--sc); font-weight: 700; letter-spacing: 0.1em; font-size: 10.5px; color: var(--gold-hi); text-transform: uppercase;
+  padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 4px; background: rgba(216, 178, 106, 0.12); }
+.cv-mini-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--display); font-weight: normal; font-size: 20px; color: var(--gold-hi); line-height: 1.1; }
+.cv-mini-pop { flex: none; color: var(--muted); font-size: 13px; white-space: nowrap; }
+/* a long name wins room (ui/city.js fitMini): the inhabitants go first, then the tag */
+.cv-mini-in.no-pop .cv-mini-pop, .cv-mini-in.no-tag .cv-mini-tag { display: none; }
+.cv-mini-in.sm-name .cv-mini-name { font-size: 14px; } /* alone and still too long (Sant Vicent del Raspeig/San Vicente del Raspeig) */
+.cv-tabs { position: sticky; top: 44px; z-index: 2; display: flex; justify-content: space-between; gap: 2px; overflow-x: auto; scrollbar-width: none; padding: 4px 10px;
+  background: #111822; border-bottom: 1px solid var(--line); }
+.cv-tabs::-webkit-scrollbar { display: none; }
+.cv-tabs button { appearance: none; flex: none; border: 0; background: transparent; color: var(--gold); cursor: pointer; padding: 6px 7px; border-radius: 6px;
+  font-family: var(--sc); font-weight: 700; font-size: 13.5px; letter-spacing: 0.01em; white-space: nowrap; transition: color .15s, background .15s; }
+.cv-tabs button[aria-current="true"] { color: var(--gold-hi); background: rgba(216, 178, 106, 0.1); }
+/* a touch leaves :hover stuck on the tapped anchor: hover only where there is a pointer that hovers */
+@media (hover: hover) { .cv-tabs button:hover { color: var(--gold-hi); background: rgba(216, 178, 106, 0.1); } }
+.cv-tabs button:focus-visible, .cv-help:focus-visible, .cv-more:focus-visible, .cv-sim-row:focus-visible, .cvc .badge:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+
+/* the epithet's figures in Alegreya Sans: IM Fell's old-style 0 reads as an «o» («Kilómetro 0») */
+.cv-epithet .num { font-family: var(--body); font-size: 0.94em; }
+.cvc .cv-meta { align-items: center; }
+.cvc .cv-prov { padding: 3px 9px; }
+
+/* three headlines (inhabitants, income, the province's jobless rate) and, in Vecinos, the same cards */
+.cv-heads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.cv-sec .cv-heads { margin-top: 0; }
+.cv-sec .cv-heads-2 { margin-top: 12px; }
+.cv-head { min-width: 0; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(216, 178, 106, 0.14); }
+.cv-head small { display: block; color: var(--muted); font-size: 12px; line-height: 1.15; }
+.cv-head b { display: block; font-size: 17px; line-height: 1.25; color: var(--text); }
+.cvc .vs-es { display: block; font-size: 11.5px; line-height: 1.2; color: var(--muted); }
+.cvc .vs-es.good { color: var(--good); }
+.cvc .vs-es.bad { color: var(--danger); }
+
+/* R2-ciudad-1 · four seals, the same in every city: a shield in the metal of its place (gold to 10, silver to 50, copper) */
+.cv-seals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.seal { min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; cursor: default; }
+.seal-sh { width: 58px; height: 48px; display: flex; flex-direction: column; align-items: center; padding-top: 6px; color: #2a2014;
+  clip-path: polygon(0 0, 100% 0, 100% 56%, 50% 100%, 0 56%); }
+.seal-sh b { font-size: 15px; font-weight: 800; line-height: 1.05; }
+.seal-sh small { font-size: 10.5px; font-weight: 700; line-height: 1.1; }
+.s-gold .seal-sh { background: linear-gradient(165deg, #f7e4ab, #c99a45); }
+.s-silver .seal-sh { background: linear-gradient(165deg, #eef0f2, #9aa2ab); }
+.s-bronze .seal-sh { background: linear-gradient(165deg, #e8b892, #985a34); }
+.s-none .seal-sh { background: rgba(255, 255, 255, 0.12); color: var(--muted); }
+.seal-l { margin-top: 3px; color: var(--muted); font-size: 11.5px; line-height: 1.15; }
+.seal-c { color: var(--dim); font-size: 11px; font-style: italic; line-height: 1.15; }
+.cv-mentions { margin-top: 8px; }
+.cvc .cv-src { color: var(--dim); font-size: 11.5px; line-height: 1.35; margin-top: 8px; }
+
+/* R2-ciudad-1 · the yields of its hex: grade, then the municipality's real figure */
+.cvc .yield-cell { padding: 5px 3px 6px; }
+.cvc .yield-cell .y-real { display: block; margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(216, 178, 106, 0.14); color: var(--muted); font-size: 11px; line-height: 1.2; }
+.cvc .yield-cell .y-real b { display: block; font-size: 12.5px; color: var(--gold-hi); }
+.cvc .yield-cell[data-y="prod"] .yi { filter: brightness(2.1); }
+.cv-help { appearance: none; display: inline-grid; place-items: center; width: 22px; height: 22px; margin-left: 4px; padding: 0; vertical-align: 1px; border-radius: 50%;
+  border: 1px solid var(--line-strong); background: transparent; color: var(--gold-hi); font: 700 12px/1 var(--body); cursor: pointer; transition: background .15s, border-color .15s; }
+.cv-help:hover { background: rgba(216, 178, 106, 0.14); }
+
+/* R2-ciudad-3 · Vecinos: «Cantera vs. Petanca» (each figure 5 %, Spain's split as the bar under it) and the population line */
+.cv-h4 { font-family: var(--sc); font-weight: 700; font-size: 12px; letter-spacing: 0.06em; color: var(--gold); margin: 12px 0 5px; }
+.cv-picto { display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); gap: 1px; font-size: 15px; line-height: 1; }
+.cv-picto .pg { display: grid; place-items: center; height: 24px; border-radius: 3px; overflow: hidden; }
+.cv-picto .pg0 { background: rgba(111, 193, 201, 0.22); }
+.cv-picto .pg1 { background: rgba(236, 226, 204, 0.07); }
+.cv-picto .pg2 { background: rgba(216, 178, 106, 0.24); }
+.cv-agebar { display: flex; gap: 1px; height: 8px; margin-top: 4px; border-radius: 3px; overflow: hidden; }
+.cv-agebar span:nth-child(1) { background: rgba(111, 193, 201, 0.7); }
+.cv-agebar span:nth-child(2) { background: rgba(236, 226, 204, 0.3); }
+.cv-agebar span:nth-child(3) { background: rgba(216, 178, 106, 0.75); }
+.cv-pkey { color: var(--muted); font-size: 12px; line-height: 1.35; margin-top: 5px; }
+.cv-pkey b { color: var(--text); font-weight: 500; }
+.cv-popline { display: flex; align-items: flex-end; gap: 6px; }
+.cv-pop-stop { flex: none; }
+.cv-pop-stop small { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.2; }
+.cv-pop-stop b { font-size: 14.5px; }
+.cvc .cv-pop-step { flex: 1 1 0; min-width: 0; text-align: center; white-space: nowrap; margin-bottom: 3px; padding-bottom: 2px; border-bottom: 1px dashed var(--line); }
+
+/* R2-ciudad-5 · districts: the tag's reason first, rectangular cards of equal height with a 28 px hexagonal seal */
+.cv-why { margin: 0 0 9px; font-size: 13.5px; line-height: 1.35; color: var(--text); }
+.cv-why b { color: var(--gold-hi); font-weight: 700; }
+.cvc .district-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px; }
+.cvc .district { clip-path: none; border-radius: 8px; padding: 8px 10px 9px; display: grid; grid-template-columns: 28px minmax(0, 1fr); align-content: start; align-items: center; gap: 5px 8px; }
+.cvc .district .di { width: 28px; height: 28px; display: grid; place-items: center; font-size: 15px; line-height: 1;
+  clip-path: polygon(50% 0, 93.3% 25%, 93.3% 75%, 50% 100%, 6.7% 75%, 6.7% 25%); background: linear-gradient(160deg, rgba(241, 213, 149, 0.5), rgba(184, 141, 67, 0.22)); }
+.cvc .district b { margin: 0; min-width: 0; font-size: 13.5px; line-height: 1.2; }
+.cvc .district .d-lq { display: inline-block; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line-strong); background: rgba(216, 178, 106, 0.14); font-size: 11.5px; line-height: 1.45; white-space: nowrap; vertical-align: 1px; }
+.cvc .district small { grid-column: 1 / -1; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cvc .district .d-prov { grid-column: 1 / -1; color: var(--gold); font-size: 11.5px; font-style: italic; line-height: 1.2; }
+.cv-how { margin-top: 9px; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+.cv-how summary { cursor: pointer; color: var(--gold); font-family: var(--sc); font-weight: 700; letter-spacing: 0.04em; }
+.cv-how summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.cv-how ul { margin: 6px 0 0; padding-left: 18px; }
+.cv-how li { margin: 3px 0; }
+
+/* R2-ciudad-4 · wonders fly to their hex; «Se parece a…» with mini bars; «Fuentes y método» at the foot */
+.cvc .badge { color: var(--text); }
+.cvc .badge .cv-go { margin-left: auto; flex: none; font-size: 14px; opacity: 0.8; }
+.cvc .badge[aria-pressed="true"] { border-color: var(--gold); background: rgba(216, 178, 106, 0.1); }
+.cv-sim { display: grid; gap: 2px; }
+.cv-sim-row { appearance: none; display: grid; grid-template-columns: minmax(0, 1.35fr) repeat(4, minmax(0, 1fr)); gap: 6px; align-items: center; width: 100%;
+  padding: 5px 6px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--text); font-size: 12.5px; line-height: 1.2; text-align: left; }
+button.cv-sim-row { cursor: pointer; transition: border-color .15s, background .15s; }
+button.cv-sim-row:hover { border-color: var(--line); background: rgba(216, 178, 106, 0.07); }
+.cv-sim-row.is-self { border-color: var(--line-strong); background: rgba(216, 178, 106, 0.12); }
+.cv-sim-head { padding-top: 0; padding-bottom: 2px; color: var(--dim); font-size: 11.5px; }
+.cv-sim-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-sim-n small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-size: 11px; }
+.cv-sim-c { min-width: 0; }
+.cv-sim-c i { display: block; font-style: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cv-sim-c .cv-bar { display: block; height: 3px; margin-top: 3px; border-radius: 2px; background: var(--gold); }
+.cv-sim-c .cv-bar.neg { background: var(--danger); }
+.cv-foot { padding: 10px 16px 16px; }
+.cv-more { appearance: none; border: 0; background: none; padding: 6px 0; color: var(--gold-hi); font-size: 14px; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; transition: color .15s; }
+.cv-more:hover { color: var(--text); }
+
+/* phones: the compact bar sits on the sheet's handle (it lets the drag through), 36-44 px targets */
+@media (max-width: 900px), (max-height: 500px) {
+  .cv-mini { z-index: 3; }
+  .cv-mini-in { background: transparent; border-bottom: 0; }
+  .cv-tabs { padding: 3px 4px; }
+  .cv-tabs button { min-height: 36px; padding: 6px 4px; font-size: 13px; }
+  .cvc .cv-prov { min-height: 36px; }
+  .cv-help { width: 36px; height: 36px; font-size: 15px; }
+  .cv-how summary { padding: 8px 0; }
+  .cv-sim-row { min-height: 42px; }
+  .cv-more { min-height: 40px; }
+}
+
+/* ---- integración de la ronda · phones: «Volar en el mapa» back inside the half sheet. Under the titulares and the sellos
+   it had dropped 30–60 px below the screen (in the published version it showed without scrolling): on phones the button
+   goes right under the taifa line and the figures follow it */
+@media (max-width: 900px), (max-height: 500px) {
+  .cvc .cv-hero { display: flex; flex-direction: column; }
+  .cvc .cv-hero > .cv-tag { align-self: flex-start; }
+  .cvc .cv-hero > .cv-heads, .cvc .cv-hero > .cv-seals, .cvc .cv-hero > .cv-mentions, .cvc .cv-hero > .cv-src { order: 1; }
+}
+
+/* ===== ronda 2 · compartir ===== */
+
+/* ---- botón «Compartir»: la barra va llena; solo donde el buscador se quedaría por debajo de unos 190 px (de 1181 a
+   1279 px, con el rótulo del turno a la vista), solo el icono (el nombre sigue en aria-label y title); por debajo de
+   1100 px style.css quita todos los rótulos, y en el móvil es un botón cuadrado de 36 px */
+@media (min-width: 1181px) and (max-width: 1279px) { #btnShare .lbl { display: none; } }
+@media (max-width: 900px), (max-height: 500px) { #btnShare { width: 36px; padding: 0; } }
+
+/* ---- menú «Compartir» (ui/share.js): pergamino bajo su botón, dentro de la barra superior; mientras está abierto, la
+   barra sube por encima de fichas y hojas (como con los resultados del buscador) */
+#topbar:has(#shareMenu:not([hidden])) { z-index: 40; }
+.share-menu { position: absolute; z-index: 45; width: 330px; overflow: auto; padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 7px;
+  background: linear-gradient(180deg, rgba(216, 178, 106, 0.12), rgba(216, 178, 106, 0) 120px), var(--panel-solid);
+  border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow); }
+.share-menu::before { content: ""; position: absolute; inset: 3px; border: 1px solid rgba(216, 178, 106, 0.1); border-radius: calc(var(--radius) - 3px); pointer-events: none; }
+.sh-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sh-title { font-family: var(--display); font-size: 21px; color: var(--gold-hi); line-height: 1.1; }
+.sh-copy { align-self: flex-start; font-size: 14.5px; padding: 8px 12px; }
+.sh-field { width: 100%; font: 13px/1.3 ui-monospace, Menlo, Consolas, monospace; color: var(--gold-hi); background: var(--ink);
+  border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px; outline: none; }
+.sh-field:focus { border-color: var(--line-strong); box-shadow: 0 0 0 3px rgba(216, 178, 106, 0.15); }
+.sh-note { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.3; }
+.sh-note.bad { color: var(--danger); }
+.sh-postal { display: flex; align-items: center; gap: 10px; text-align: left; white-space: normal; padding: 8px 10px; margin-top: 4px; }
+.sh-postal .wi { font-size: 21px; line-height: 1; flex: none; }
+.sh-postal b { display: block; color: var(--gold-hi); font-weight: 700; }
+.sh-postal small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.25; margin-top: 2px; }
+.sh-label { margin-top: 6px; font-family: var(--sc); font-weight: 700; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); }
+.sh-paste { display: flex; gap: 6px; }
+.sh-paste .sh-field { flex: 1; min-width: 0; color: var(--text); }
+.sh-paste .btn { flex: none; }
+.sh-more { display: none; }
+
+/* ---- visor de la postal: encima de todo salvo el aviso y la ayuda */
+.postal-view { position: absolute; inset: 0; z-index: 54; background: rgba(3, 6, 10, 0.78); display: flex; align-items: center; justify-content: center;
+  padding: calc(16px + var(--safe-t)) var(--safe-r) calc(16px + var(--safe-b)) var(--safe-l); }
+.postal-card { position: relative; width: min(1000px, 100%); max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 10px;
+  background: var(--panel-solid); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow); padding: 12px 16px 14px; }
+.postal-img { display: block; align-self: center; width: auto; max-width: 100%; height: auto; max-height: calc(100vh - 210px - var(--safe-t) - var(--safe-b));
+  border-radius: 4px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); -webkit-touch-callout: default; -webkit-user-select: auto; user-select: auto; }
+.postal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.postal-actions .btn { padding: 8px 14px; font-size: 14.5px; }
+.postal-name { color: var(--dim); font: 12.5px/1.2 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+/* móvil apaisado: la imagen a la izquierda, a toda la altura que deja la tarjeta, y los botones y la nota a su derecha */
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  .postal-card { display: grid; grid-template-columns: auto minmax(170px, 1fr); grid-template-rows: auto auto 1fr; column-gap: 14px; align-items: start; }
+  .postal-card .sh-head { grid-column: 1 / -1; }
+  .postal-img { grid-column: 1; grid-row: 2 / span 2; max-height: calc(100vh - 100px - var(--safe-t) - var(--safe-b)); }
+  .postal-actions { grid-column: 2; grid-row: 2; flex-direction: column; align-items: stretch; }
+  #postalNote { grid-column: 2; grid-row: 3; }
+}
+
+@media (max-width: 900px), (max-height: 500px) {
+  .share-menu { width: calc(100vw - var(--safe-l) - var(--safe-r)); max-width: 420px; }
+  .sh-field { font-size: 16px; } /* a phone does not zoom into a field of 16 px or more */
+  .sh-copy { min-height: 44px; }
+  .sh-paste .btn { min-width: 44px; min-height: 40px; }
+  /* compacto (unos 200 px, para no tapar el hueco del mapa sobre una ficha): «Copiar enlace» junto al ×, sin título
+     (el diálogo lo sigue nombrando), el campo siempre a la vista, la nota cuando hay algo que decir (tras copiar), la
+     postal en un renglón y el sitio para pegar plegado tras su rótulo («paste-open» lo despliega) */
+  .share-menu { flex-flow: row wrap; align-items: center; }
+  .share-menu > * { order: 2; flex: 1 1 100%; }
+  .share-menu > .sh-copy { order: 0; flex: 1 1 0; align-self: center; }
+  .share-menu > .sh-head { order: 1; flex: none; }
+  .share-menu .sh-title, .sh-postal small { display: none; }
+  .share-menu:not(.said) #shareLinkNote { display: none; }
+  .sh-postal { margin-top: 0; min-height: 44px; }
+  .share-menu:not(.paste-open) .sh-label, .share-menu:not(.paste-open) .sh-paste, .share-menu:not(.paste-open) #sharePasteNote { display: none; }
+  .share-menu:not(.paste-open) .sh-more { display: block; appearance: none; border: 0; background: none; cursor: pointer; text-align: left;
+    min-height: 36px; padding: 4px 0; font-family: var(--sc); font-weight: 700; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); }
+  .sh-more::before { content: "▸ "; }
+  .sh-more:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
+  .postal-card { padding: 10px 12px 12px; }
+  .postal-actions .btn { min-height: 44px; }
+}
+
+/* ---- bando de bienvenida (ui/welcome.js) */
+/* escritorio: welcome.js lo estrecha (--wl-w) para no tocar los carteles de su derecha y lo baja (--wl-top) bajo el rótulo
+   «Océano Atlántico» si así aún cabe encima del de Canarias; 5: más apretado, para las ventanas de unos 500 px de alto */
+@media (min-width: 901px) and (min-height: 501px) {
+  .welcome { top: var(--wl-top, var(--panel-top)); width: var(--wl-w, 250px); max-height: calc(100vh - var(--wl-top, var(--panel-top)) - 100px - var(--safe-b)); }
+  .welcome[data-short~="5"] { padding: 10px 14px 8px; }
+  .welcome[data-short~="5"] .wl-title { font-size: 22px; margin-bottom: 3px; }
+  .welcome[data-short~="5"] .wl-starts { margin-top: 6px; }
+  .welcome[data-short~="5"] .wl-start { padding: 4px; }
+}
+/* móvil vertical: la hoja suelta renglones hasta acabar bajo el recuadro de Canarias (1: antetítulo y pie; 2: el rótulo;
+   3: más apretada, con el icono al lado del texto; 4: sin el lema; 5, móviles bajos (375×667, 360×640, 320×568): un solo
+   renglón, las tres entradas junto al ×; el título sigue nombrando la región) */
+@media (max-width: 900px) and (orientation: portrait) {
+  .welcome[data-short~="1"] .wl-kicker, .welcome[data-short~="1"] .wl-foot { display: none; }
+  .welcome[data-short~="2"] .wl-label { display: none; }
+  .welcome[data-short~="2"] .wl-starts { margin-top: 8px; }
+  .welcome[data-short~="3"] { padding: calc(8px + var(--wl-reach, 0px)) 12px 8px; }
+  .welcome[data-short~="3"] .wl-title { font-size: 20px; margin-bottom: 2px; }
+  .welcome[data-short~="3"] .wl-lema { font-size: 14.5px; }
+  .welcome[data-short~="3"] .wl-starts { margin-top: 6px; gap: 5px; }
+  .welcome[data-short~="3"] .wl-start { min-height: 44px; flex-direction: row; gap: 5px; padding: 4px 6px; text-align: left; }
+  .welcome[data-short~="3"] .wl-start .wi { font-size: 18px; }
+  .welcome[data-short~="3"] .wl-start b { font-size: 13px; }
+  .welcome[data-short~="4"] .wl-lema { display: none; }
+  .welcome[data-short~="5"] { padding: 8px 44px 8px 10px; }
+  .welcome[data-short~="5"] .wl-title { display: none; }
+  .welcome[data-short~="5"] .wl-starts { margin-top: 0; }
+  .welcome[data-short~="5"] .wl-start { padding: 3px 5px; }
+  .welcome[data-short~="5"] .wl-start b { font-size: 12.5px; line-height: 1.1; }
+  .welcome[data-short~="5"] .btn-x { top: 50%; right: 4px; transform: translateY(-50%); }
+  /* the shorter sheet no longer hides the zoom buttons and the legend under it whole: they wait until it goes */
+  #welcome:not([hidden]) ~ .zoom-ctl, #welcome:not([hidden]) ~ .legend { visibility: hidden; }
+}
+
+/* ---- integración de la ronda · phones in landscape: «Compartir» and «Almanaque» took their 88 px from the Tesoro chips
+   («1,6 bill. €» was cut to «1,6 b…»). The search box gives that room back while at rest and takes it again with the focus */
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  #topbar { grid-template-columns: auto minmax(0, 1fr) minmax(110px, 132px) auto; }
+  #topbar:has(.search-wrap:focus-within) { grid-template-columns: auto minmax(0, 1fr) minmax(130px, 220px) auto; }
+}
+
+/* ===== ronda 2 · datos ===== */
+
+/* ===== ronda 2 · mapa ===== */

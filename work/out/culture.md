@@ -7,13 +7,13 @@
 
 - **unesco** (Patrimonio Mundial UNESCO): 50 items; campos name, type, year, whsId, nComponents, wdId; fuente `wikidata`.
 - **unescoParts** (Componentes de bienes UNESCO): 1153 items; campos name, whsId, componentId; fuente `wikidata`.
-- **nationalParks** (Parques Nacionales): 16 items; campos name, visitors, year, declared; fuente `oapn_visitantes`.
-- **topVisited** (Monumentos y museos más visitados): 16 items; campos name, visitors, year, kind, sourceNote; fuente `curated_visits`.
-- **laliga** (LaLiga EA Sports 2025-26): 20 items; campos name, stadium, capacity; fuente `curated`.
+- **nationalParks** (Parques Nacionales): 16 items; campos name, visitors, year, declared, id; fuente `oapn_visitantes`.
+- **topVisited** (Monumentos y museos más visitados): 16 items; campos name, visitors, year, kind, sourceNote, id; fuente `curated_visits`.
+- **laliga** (LaLiga EA Sports 2025-26): 20 items; campos name, stadium, capacity, id; fuente `curated`.
 - **doWine** (Denominaciones de Origen de vino): 69 items; campos name, category, town, muni; fuente `eswiki_vinos`.
 - **doJamon** (Jamón con DOP/IGP): 6 items; campos name, category, town, muni; fuente `curated`.
 - **fiestas** (Fiestas de Interés Turístico Internacional): 84 items; campos name, town, month, declared, muni; fuente `eswiki_fiti`.
-- **memeSpots** (Lugares meme (pero verdad)): 13 items; campos name, flavor; fuente `curated`.
+- **memeSpots** (Lugares meme (pero verdad)): 13 items; campos name, flavor, id; fuente `curated`.
 
 ## Notas / fallos
 

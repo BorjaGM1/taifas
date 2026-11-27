@@ -21,7 +21,7 @@
         // portrait: legend and sheets take the bottom; landscape: they are side columns and take their width
         const reserve = (r) => {
           if (W <= H || r.width > W * 0.6) bottom = Math.min(bottom, r.top);
-          else if (r.left > W / 2) right = Math.min(right, r.left - 8);
+          else if (r.left >= W / 2) right = Math.min(right, r.left - 8);
           else left = Math.max(left, r.right + 8);
         };
         if (shown($("legend"))) reserve($("legend").getBoundingClientRect());
@@ -83,6 +83,7 @@
       // desktop: the advisor shares the fichas' column, under them; asked for with a ficha open, the ficha gives way to it
       else if (id === "advisorPanel" && !$("cityView").hidden) A.closeCity();
       $(id).classList.add("open");
+      if (id === "advisorPanel" && !S.advisor) $(id).scrollTop = 0; // the Council from its first row, not where the last advisor was left
       updateFitRect();
       // desktop: the advisor column narrows the free area; an untouched map is fitted again into what is left,
       // so a link (#a=...) and a click on the avatar give the same view (while loading, no flight: the boot refits after the fonts)

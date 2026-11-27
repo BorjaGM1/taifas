@@ -180,7 +180,7 @@
     function tipHTML(i, lab) {
       if (lab && lab.kind === "city" && cityById.has(lab.id)) {
         const c = cityById.get(lab.id);
-        return `<b>${U.esc(c.name)}</b> · ${U.esc(U.fmt(c.pop))} hab.` + act("Clic: abrir la ciudad");
+        return `<b>${U.esc(c.name)}</b> · ${U.esc(U.fmt(c.pop))} hab.` + act("Clic: abrir la ciudad") + tipExtra(c.hex);
       }
       if (lab && lab.kind === "wonder" && wonderById.has(lab.id)) {
         const w = wonderById.get(lab.id);

@@ -1,4 +1,6 @@
-<title>TAIFAS</title>
+<title>TAIFAS · España en hexágonos</title>
+<meta name="description" content="España en hexágonos: datos públicos reales con alma de juego de estrategia.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 46'%3E%3Crect width='46' height='46' rx='9' fill='%230c121b'/%3E%3Cpath d='M23 2 L40 11.5 V34.5 L23 44 L6 34.5 V11.5 Z' fill='none' stroke='%23d8b26a' stroke-width='3'/%3E%3Cpath d='M23 10 L33 15.7 V30.3 L23 36 L13 30.3 V15.7 Z' fill='%23d8b26a' opacity='.45'/%3E%3Ccircle cx='23' cy='23' r='3.6' fill='%23f1d595'/%3E%3C/svg%3E">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -27,6 +29,8 @@
       <ul id="searchResults" class="search-results" role="listbox" hidden></ul>
     </div>
     <div class="top-actions">
+      <button class="btn btn-icon" id="btnShare" type="button" title="Compartir: enlace del reino, postal o pegar un enlace" aria-label="Compartir">🔗<span class="lbl">Compartir</span></button>
+      <button class="btn btn-icon" id="btnAlmanac" type="button" title="Almanaque del Reino: cómo se hizo, lentes, recursos y fuentes" aria-label="Almanaque del Reino">📜<span class="lbl">Almanaque</span></button>
       <button class="btn btn-icon" id="btnExplorer" type="button" title="Explorador de datos">📊<span class="lbl">Explorador</span></button>
       <button class="btn btn-icon btn-round" id="btnAbout" type="button" title="Acerca de / cómo leer el mapa">?</button>
     </div>
@@ -129,4 +133,5 @@
 <script src="ui/help.js"></script>
 <script src="ui/explorer-link.js"></script>
 <script src="ui/welcome.js"></script>
+<script src="ui/share.js"></script>
 <script src="app.js"></script>

@@ -16,6 +16,8 @@
   let canvas, ctx, dpr = 1, W = 0, H = 0;
   let n = 0, R = 5773.5, cols, enums;
   let X, Y, nb, shadeLvl, muniHexes = new Map(), keyIndex = new Map();
+  let axGrid = null; // the axial lookup as a flat array
+  let reliefOrd = new Int32Array(0); // the hexes with relief, north to south: the order the sierras are drawn in
   let cities = [], wonders = [], cityByHex = new Map(), wonderByHex = new Map(), wonderName = new Map();
   const bordered = new Set(); // regions with a land border to another (not the islands, Ceuta or Melilla)
   let geo = { neighbors: [], rivers: [], seaLabels: [], provLabels: [] };
@@ -26,18 +28,20 @@
   const P = {}; // cached Path2D
   let groups = []; // [{color, path, hatch}]
   let lensState = { lens: null, scale: null, values: null };
-  let layer = null; // {canvas, ctx, s, ox, oy, mx, my, w, h, hits:[]}
+  let hexFill = []; // each hex's fill colour now (land use or lens): the hills and sierras drawn on it are filled with it
+  let layer = null; // {canvas, ctx, s, ox, oy, mx, my, w, h, hits:[], towns: hex -> box of the town drawn on it}
   let layerDirty = true, rafId = 0, anim = null, lastInput = 0, settleT = 0;
   M._touch = () => { lastInput = performance.now(); };
   let hover = -1, selected = -1;
   let hl = null; // {set, path, edges, veil, t0, pulse}
   let nullPattern = null, seaPattern = null;
   let showRes = true; // «R» hides/shows the resource icons
-  // zoom cap (hex radius in px): closer than this the hexes are bare until the close-up drawing (round 2) exists
-  const MAX_HEX_PX = 64;
+  // zoom cap (hex radius in px): with the ink drawing (land use, relief, towns) a hex holds up to 96 px
+  const MAX_HEX_PX = 96;
   const maxS = () => MAX_HEX_PX / R;
   let wz = null; // wheel zoom in flight: {s: target scale, x, y: screen point kept fixed, t: last step}
   const regionSpot = new Map(); // region code -> {txt, lines, w, wx, wy}: where its name went last (width in px; world coords of the first line's middle)
+  const regionMemo = []; // the last settled views' region names: [{W, H, s, ox, oy, sig: boxes around, out: names placed, spots: regionSpot then}]
   const cb = {}; // event -> listeners, in the order they were added
 
   M.view = view;
@@ -118,6 +122,11 @@
       qa[i] = q; ra[i] = r;
       keyIndex.set(key(q, r), i);
     }
+    // the same lookup as a flat array (hexAt runs thousands of times per label pass: a Map of float keys is slow)
+    let q0 = Infinity, r0 = Infinity, q1 = -Infinity, r1 = -Infinity;
+    for (let i = 0; i < n; i++) { q0 = Math.min(q0, qa[i]); q1 = Math.max(q1, qa[i]); r0 = Math.min(r0, ra[i]); r1 = Math.max(r1, ra[i]); }
+    axGrid = { q0, r0, w: q1 - q0 + 1, h: r1 - r0 + 1, a: new Int32Array((q1 - q0 + 1) * (r1 - r0 + 1)).fill(-1) };
+    for (let i = 0; i < n; i++) axGrid.a[(ra[i] - r0) * axGrid.w + qa[i] - q0] = i;
     M._axialOrigin = [x0, y0];
     return [qa, ra];
   }
@@ -180,6 +189,8 @@
       for (let j = nb[i * 6]; j >= 0 && ccaa[j] === c; j = nb[j * 6]) k++;
       if (!(P.ccaaRun[c] >= k)) P.ccaaRun[c] = k;
     }
+    const terr = cols.terrain || [];
+    reliefOrd = Int32Array.from({ length: n }, (_, i) => i).filter((i) => terr[i] >= 1).sort((a, b) => Y[a] - Y[b] || X[a] - X[b]);
     P.rivers = new Path2D();
     (geo.rivers || []).forEach((rv) => (rv.lines || []).forEach((ln) => {
       ln.forEach((p, k) => (k ? P.rivers.lineTo(p[0], -p[1]) : P.rivers.moveTo(p[0], -p[1])));
@@ -282,8 +293,9 @@
       if (!lens || !scale) c = baseColor(i);
       else {
         c = scale.color(values[i]);
-        if (c === null) { hexPoly(nullPath, i, 1.02); hasNull = true; continue; }
+        if (c === null) { hexPoly(nullPath, i, 1.02); hasNull = true; hexFill[i] = "#4a4f57"; continue; }
       }
+      hexFill[i] = c;
       let p = map.get(c);
       if (!p) map.set(c, (p = new Path2D()));
       hexPoly(p, i, 1.02);
@@ -357,7 +369,8 @@
   M.toggleResources = function () { showRes = !showRes; request(true); return showRes; };
   /** jump (no animation) so data point (x, y) sits at the fit rect centre with hexes hexPx px wide; cancels any fly */
   M.setView = function (x, y, hexPx) {
-    const fr = M.fitRect(), s = hexPx / R;
+    // capped before placing (clampView would cap it about another point: v=…,150 opened near Girona, not on Madrid)
+    const fr = M.fitRect(), s = Math.min(maxS(), hexPx / R);
     anim = null; wz = null;
     Object.assign(view, { s, ox: fr.x + fr.w / 2 - x * s, oy: fr.y + fr.h / 2 + y * s });
     request(true);
@@ -369,6 +382,8 @@
   };
   M.zoomBy = function (f, sx, sy) {
     if (sx === undefined) { const fr = M.fitRect(); sx = fr.x + fr.w / 2; sy = fr.y + fr.h / 2; }
+    // the factor the caps leave (animateTo caps the scale only: at the cap a «+» or a double click moved the map)
+    f = Math.max(fitS * 0.55, Math.min(maxS(), view.s * f)) / view.s;
     const s2 = view.s * f;
     const target = { s: s2, ox: sx - (sx - view.ox) * f, oy: sy - (sy - view.oy) * f };
     animateTo(target, 260);
@@ -462,7 +477,7 @@
     const Lc = layer.canvas;
     const pw = Math.round(lw * dpr), ph = Math.round(lh * dpr);
     if (Lc.width !== pw || Lc.height !== ph) { Lc.width = pw; Lc.height = ph; }
-    Object.assign(layer, { s: view.s, ox: view.ox, oy: view.oy, mx, my, w: lw, h: lh, W, H, hits: [] });
+    Object.assign(layer, { s: view.s, ox: view.ox, oy: view.oy, mx, my, w: lw, h: lh, W, H, hits: [], towns: new Map() });
     layerDirty = false;
     let g = layer.ctx;
     const s = view.s, ox = view.ox + mx, oy = view.oy + my;
@@ -567,8 +582,8 @@
     }
 
     mark("grid");
-    // relief glyphs
-    if (hexPx >= 11) { toScreen(); drawGlyphs(g, ox, oy, s, lw, lh, lensOn); toWorld(); }
+    // ink: land use and relief, hex by hex
+    if (hexPx >= 11) { toScreen(); drawInk(g, ox, oy, s, lw, lh, lensOn); toWorld(); }
 
     mark("glyphs");
     // rivers
@@ -603,6 +618,9 @@
     g.strokeStyle = lensOn ? "rgba(235, 235, 235, 0.5)" : "rgba(235, 225, 190, 0.22)";
     g.lineWidth = px(lensOn ? 0.9 : 0.6);
     g.stroke(P.coast);
+
+    // roofs and towns, over the rivers and borders
+    if (hexPx >= 11) { toScreen(); drawTowns(g, ox, oy, s, lw, lh, lensOn); toWorld(); }
 
     // inset frames
     insets.forEach((ins) => {
@@ -766,6 +784,8 @@
       }
       return k;
     };
+    const held = []; // towns (from 14 px) of the cities already given a banner
+    const townBoxes = hexPx >= 14 ? Array.from(layer.towns.values()) : [];
     const drawCity = (c) => {
       const sx = c.x * s + ox, sy = -c.y * s + oy;
       if (sx < -100 || sx > lw + 100 || sy < -40 || sy > lh + 40) return;
@@ -782,12 +802,17 @@
       const pw = showPop ? g.measureText(popTxt).width + 8 : 0;
       const bw = tw + pw + 16, bh = fs + 8;
       const markerR = c.tier === 1 ? 5.5 : c.tier === 2 ? 4.5 : 3.5;
+      // what the banner points at: the marker dot or, from 14 px, the town drawn on the city's hex (above its towers,
+      // never across its houses)
+      const town = hexPx >= 14 && layer.towns.get(c.hex);
+      const ax = town ? (town.x0 + town.x1) / 2 : sx, ay = town ? (town.y0 + town.y1) / 2 : sy;
+      const mt = town ? town.y0 - 1 : sy - markerR, mb = town ? town.y1 : sy + markerR, ml = town ? town.x0 : sx - markerR, mr = town ? town.x1 : sx + markerR;
       // placement candidates: above the marker; big cities also try below, right and left (Zaragoza vs Madrid)
-      const cands = [["up", sx - bw / 2, sy - markerR - 4 - bh]];
+      const cands = [["up", ax - bw / 2, mt - 4 - bh]];
       if (c.tier <= 2) {
-        const up = sy - markerR - 4 - bh, dn = sy + markerR + 4;
-        cands.push(["down", sx - bw / 2, dn], ["right", sx + markerR + 5, sy - bh / 2], ["left", sx - markerR - 5 - bw, sy - bh / 2],
-          ["up", sx - bw + 10, up], ["up", sx - 10, up], ["down", sx - bw + 10, dn], ["down", sx - 10, dn]);
+        const up = mt - 4 - bh, dn = mb + 4;
+        cands.push(["down", ax - bw / 2, dn], ["right", mr + 5, ay - bh / 2], ["left", ml - 5 - bw, ay - bh / 2],
+          ["up", ax - bw + 10, up], ["up", ax - 10, up], ["down", ax - bw + 10, dn], ["down", ax - 10, dn]);
       }
       let side = null, bx = 0, by = 0, rect = null;
       // a marker must not land on an earlier banner (Santa Cruz's dot inside "Las Palmas de Gran Canaria")
@@ -795,13 +820,17 @@
       if (collides(placed, mRect)) return;
       const others = inset ? insetMarks.filter((m) => m.id !== c.id) : null;
       let bestLand = Infinity;
-      for (const [sd, cx0, cy] of cands) {
+      // big ones first try the spots that hide no other town (over a tenth of its box: Barcelona's banner across L'Hospitalet
+      // and Santa Coloma) and lie in the free gap (not under a panel, where Reus's would go), then any
+      const avoid = town && c.tier <= 2 ? townBoxes.filter((t) => t !== town) : null;
+      const hides = (r) => avoid.some((t) => Math.max(0, Math.min(r.x1, t.x1) - Math.max(r.x0, t.x0)) * Math.max(0, Math.min(r.y1, t.y1) - Math.max(r.y0, t.y0)) > 0.1 * (t.x1 - t.x0) * (t.y1 - t.y0));
+      for (let pass = avoid ? 0 : 1; pass < 2 && !side; pass++) for (const [sd, cx0, cy] of cands) {
         // keep banners of on-screen cities inside the screen (Santiago at the edge on phones)
         const cx = sx >= mx && sx <= mx + W ? Math.max(mx + 4, Math.min(cx0, mx + W - bw - 4)) : cx0;
         // the banner (plus its pointer) is what must not overlap; the small marker dot may
         const r = { x0: cx - 1, y0: cy - 1, x1: cx + bw + 1, y1: cy + bh + 1 };
         if (sd === "up") r.y1 = cy + bh; // the 4 px pointer may tuck in
-        if (collides(placed, r)) continue;
+        if (collides(placed, r) || collides(held, r) || (!pass && (hides(r) || !inGap(r) || collides(tabs, r)))) continue;
         if (!inset) { side = sd; bx = cx; by = cy; rect = r; break; }
         if (collides(others, r)) continue;
         const land = landScore(r);
@@ -809,15 +838,18 @@
       }
       if (!side) {
         // still show a dot for big ones
-        if (c.tier <= 3) { g.fillStyle = "#f1d595"; g.beginPath(); g.arc(sx, sy, 2.2, 0, 7); g.fill(); }
+        if (c.tier <= 3 && hexPx < 14) { g.fillStyle = "#f1d595"; g.beginPath(); g.arc(sx, sy, 2.2, 0, 7); g.fill(); }
         return;
       }
       placed.push(rect, mRect);
+      if (town) held.push(town); // later banners keep off this town, as off a marker
       for (const nm of normName(label === c.name ? c.name : c.name + "/" + label).split("/")) banners.push({ name: nm, r: rect });
-      // marker
-      g.beginPath(); g.arc(sx, sy, markerR + 1.5, 0, 7); g.fillStyle = "rgba(5,8,12,0.85)"; g.fill();
-      g.beginPath(); g.arc(sx, sy, markerR, 0, 7);
-      g.fillStyle = c.capital === "estado" ? "#ffd36b" : c.capital ? "#e9c27a" : "#d8d2c2"; g.fill();
+      // marker (from 14 px the town drawn on its hex takes its place; the click target stays)
+      if (hexPx < 14) {
+        g.beginPath(); g.arc(sx, sy, markerR + 1.5, 0, 7); g.fillStyle = "rgba(5,8,12,0.85)"; g.fill();
+        g.beginPath(); g.arc(sx, sy, markerR, 0, 7);
+        g.fillStyle = c.capital === "estado" ? "#ffd36b" : c.capital ? "#e9c27a" : "#d8d2c2"; g.fill();
+      }
       // banner
       const hue = U.hashHue(c.ccaa || c.prov || "x");
       roundRect(g, bx, by, bw, bh, 4);
@@ -828,10 +860,10 @@
       g.fillRect(bx + 1, by + 1, 4, bh - 2);
       // pointer
       g.beginPath();
-      if (side === "down") { g.moveTo(sx - 4, by); g.lineTo(sx + 4, by); g.lineTo(sx, by - 4); }
-      else if (side === "right") { g.moveTo(bx, sy - 4); g.lineTo(bx, sy + 4); g.lineTo(bx - 4, sy); }
-      else if (side === "left") { g.moveTo(bx + bw, sy - 4); g.lineTo(bx + bw, sy + 4); g.lineTo(bx + bw + 4, sy); }
-      else { g.moveTo(sx - 4, by + bh); g.lineTo(sx + 4, by + bh); g.lineTo(sx, by + bh + 4); }
+      if (side === "down") { g.moveTo(ax - 4, by); g.lineTo(ax + 4, by); g.lineTo(ax, by - 4); }
+      else if (side === "right") { g.moveTo(bx, ay - 4); g.lineTo(bx, ay + 4); g.lineTo(bx - 4, ay); }
+      else if (side === "left") { g.moveTo(bx + bw, ay - 4); g.lineTo(bx + bw, ay + 4); g.lineTo(bx + bw + 4, ay); }
+      else { g.moveTo(ax - 4, by + bh); g.lineTo(ax + 4, by + bh); g.lineTo(ax, by + bh + 4); }
       g.closePath();
       g.fillStyle = "rgba(12, 17, 25, 0.9)"; g.fill();
       g.textAlign = "left"; g.textBaseline = "middle";
@@ -861,14 +893,22 @@
       let nameW = 0;
       if (showName) { g.font = `600 12px ${FONT_SC}`; nameW = g.measureText(name).width; }
       const offs = onCity ? [[r + 6, r * 0.4], [r + 6, r * 1.6], [r + 6, -r * 1.2]] : [[0, 0], [0, r * 2.2], [0, -r * 2.2]];
-      let cx = 0, cy = 0, rect = null, named = false;
-      for (const [dx, dy] of offs) {
+      // from 14 px a town is drawn on that hex: below it or right of its foot first, off its roofs
+      const town = onCity && hexPx >= 14 && layer.towns.get(w.hex);
+      if (town) offs.unshift([(town.x0 + town.x1) / 2 - sx, town.y1 + r + 3 - sy], [town.x1 + r + 3 - sx, town.y1 - r - sy]);
+      let cx = 0, cy = 0, rect = null, named = false, nameLeft = false;
+      // first a spot off every town drawn, name included (on its right or, off the towns, its left); then off them without
+      // the name (the tip still gives it); else any free one
+      for (let pass = townBoxes.length ? 0 : 2; pass < 3 && !rect; pass++) for (const [dx, dy] of offs) {
         const x = sx + dx, y = sy + dy;
-        // a name that would run under a panel is left out (the icon still shows)
-        const nbox = { x0: x + r + 3, y0: y - 9, x1: x + r + 6 + nameW, y1: y + 9 };
-        const nm = showName && inGap(nbox) && !collides(tabs, nbox);
-        const rc = { x0: x - r - 1, y0: y - r - 1, x1: nm ? x + r + 6 + nameW : x + r + 1, y1: y + r + 1 };
-        if (!collides(placed, rc)) { cx = x; cy = y; rect = rc; named = nm; break; }
+        for (const left of pass === 0 ? [false, true] : [false]) {
+          // a name that would run under a panel is left out (the icon still shows)
+          const nbox = left ? { x0: x - r - 6 - nameW, y0: y - 9, x1: x - r - 3, y1: y + 9 } : { x0: x + r + 3, y0: y - 9, x1: x + r + 6 + nameW, y1: y + 9 };
+          const nm = showName && pass !== 1 && inGap(nbox) && !collides(tabs, nbox);
+          const rc = { x0: nm && left ? nbox.x0 : x - r - 1, y0: y - r - 1, x1: nm && !left ? nbox.x1 : x + r + 1, y1: y + r + 1 };
+          if (!collides(placed, rc) && (pass === 2 || !collides(townBoxes, rc))) { cx = x; cy = y; rect = rc; named = nm; nameLeft = left; break; }
+        }
+        if (rect) break;
       }
       if (!rect) return;
       placed.push(rect);
@@ -881,8 +921,8 @@
       g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#fff";
       g.fillText(U.WONDER_ICONS[w.kind] || "★", cx, cy + 1);
       if (named) {
-        g.font = `600 12px ${FONT_SC}`; g.textAlign = "left";
-        textHalo(g, name, cx + r + 5, cy, "#f1d595", "rgba(5,10,16,0.92)", 3);
+        g.font = `600 12px ${FONT_SC}`; g.textAlign = nameLeft ? "right" : "left";
+        textHalo(g, name, nameLeft ? cx - r - 5 : cx + r + 5, cy, "#f1d595", "rgba(5,10,16,0.92)", 3);
       }
       layer.hits.push({ kind: "wonder", id: w.id, x0: rect.x0, y0: rect.y0, x1: rect.x1, y1: rect.y1, hex: w.hex });
     };
@@ -896,6 +936,7 @@
     if (hexPx >= 3) P.neighbors.forEach((nbh) => { if (isTiny(nbh)) drawNbLabel(nbh, true); });
     cities.filter((c) => c.tier > 2 && !c.capital && vis(c)).forEach(drawCity);
     if (hexPx >= 6) wonders.forEach(drawWonder);
+    mark("banners");
     // region names at the national view, after the banners and only where free; the province names take over at 5.5 px
     if (hexPx >= 2 && hexPx < 5.5) {
       // 13 px, widely spaced; one step down, smaller and tighter, below 3.5 px (laptops), where the northern regions are
@@ -942,16 +983,22 @@
       // spots around the anchor on a fine, wide grid (the name must fit on its region between the banners), in eighths
       // of the name's width and in hex rows: the (first) line runs along the middle of a row of hexes, not on the zigzag
       // between two. Sorted once, nearest first for a name 80 px wide
-      const OFFS = [], rowH = 1.5 * hexPx, row0 = Y[0] * s + oy, nr = Math.ceil((4 * fs) / rowH);
-      for (let ux = -1.25; ux <= 1.25; ux += 0.125) for (let k = -nr; k <= nr; k++) OFFS.push([ux, k, (ux * 80) ** 2 + (k * rowH) ** 2]);
-      OFFS.sort((a, b) => a[2] - b[2]);
+      const rowH = 1.5 * hexPx, row0 = Y[0] * s + oy, nr = Math.ceil((4 * fs) / rowH);
+      if (!P.offs || P.offs.rowH !== rowH || P.offs.nr !== nr) { // the same while the zoom stays (a pan)
+        P.offs = [];
+        for (let ux = -1.25; ux <= 1.25; ux += 0.125) for (let k = -nr; k <= nr; k++) P.offs.push([ux, k, (ux * 80) ** 2 + (k * rowH) ** 2]);
+        P.offs.sort((a, b) => a[2] - b[2]);
+        Object.assign(P.offs, { rowH, nr });
+      }
+      const OFFS = P.offs;
       // a spot holds when the middle of the first line is on the region (not needed for the islands), the box is clear of
       // the banners and the whole name is on its land; (x, y) is the middle of the name, in layer px. Cheapest test first
-      const fits = (cl, f, x, y) => {
+      // near: the boxes that can reach the spots being tried (a search tries hundreds of spots in one small area)
+      const fits = (cl, f, x, y, near) => {
         const { lines, w, lh } = f, h = lines.length * lh;
         if (cols.ccaa && bordered.has(cl.ccaa) && cols.ccaa[M.hexAt(x - mx, y - ((lines.length - 1) / 2) * lh - my)] !== cl.ccaa) return null;
         const r = { x0: x - w / 2 - 2, y0: y - h / 2, x1: x + w / 2 + 2, y1: y + h / 2 };
-        if (collides(placed, r) || collides(insetBoxes, r)) return null;
+        if (near ? collides(near, r) : collides(placed, r) || collides(insetBoxes, r)) return null;
         return !cols.ccaa || onOwn(f, x, y, cl.ccaa) ? r : null;
       };
       const put = (cl, txt, f, x, y, r) => {
@@ -960,11 +1007,33 @@
         font(f.fs);
         lines.forEach((ln, k) => letterSpaced(g, ln, x, y + (k - (lines.length - 1) / 2) * lh, f.sp, true));
         regionSpot.set(cl.ccaa, { txt, lines, w: f.w, wx: (x - ox) / s, wy: (y - ((lines.length - 1) / 2) * lh - oy) / s });
+        out.push([cl, txt, lines, [f.fs, f.sp], (x - ox) / s, (y - oy) / s]);
       };
+      // a view already seen settled (no fly, wheel or drag going on) with the same banners gets the names exactly where
+      // they went then: opening and closing a city sheet (the map refits and comes back) does not shift them. The boxes
+      // are kept relative to the view; a name that no longer fits there (fonts arrived) makes it place them afresh
+      const out = [], sig = placed.concat(insetBoxes).flatMap((b) => [b.x0 - ox, b.y0 - oy, b.x1 - ox, b.y1 - oy]);
+      const memo = regionMemo.find((e) => e.W === W && e.H === H && Math.abs(e.s / s - 1) < 1e-4 && Math.abs(e.ox - ox) < 1 && Math.abs(e.oy - oy) < 1 &&
+        e.sig.length === sig.length && e.sig.every((v, k) => Math.abs(v - sig[k]) < 1));
+      const again = [];
+      if (memo) {
+        const n0 = placed.length;
+        for (const [cl, txt, lines, z, wx, wy] of memo.out) {
+          const f = form(lines, z), x = wx * s + ox, y = wy * s + oy, r = fits(cl, f, x, y);
+          if (!r) { again.length = 0; break; }
+          placed.push(r); again.push([cl, txt, f, x, y, r]);
+        }
+        placed.length = n0;
+      }
+      const replayed = memo && again.length === memo.out.length;
+      if (replayed) {
+        again.forEach((a) => put(...a));
+        regionSpot.clear(); memo.spots.forEach((v, k) => regionSpot.set(k, v));
+      }
       // a name keeps the spot it had, pinned to the map, while that spot still holds: it does not hop about each time the
       // layer is redrawn mid-zoom. Those go first; the names whose spot no longer holds (or that have none) search again
       const todo = [];
-      (geo.ccaaLabels || []).forEach((cl) => {
+      (replayed ? [] : geo.ccaaLabels || []).forEach((cl) => {
         let txt = cl.short || cl.name;
         if (!txt || inInsetBox(cl.hex)) return; // the Canarias box carries its own title
         const x0 = cl.x * s + ox, y0 = -cl.y * s + oy;
@@ -995,12 +1064,18 @@
           const f = form(lines, z), w = f.w, l1 = ((lines.length - 1) / 2) * f.lh;
           // wider than its region's longest row of hexes (plus one, for a line between two rows): no spot can hold it
           if (bordered.has(cl.ccaa) && w - 12 > ((P.ccaaRun[cl.ccaa] || 0) + 1) * SQ3 * hexPx) continue;
+          const a = { x0: x0 - 1.75 * w - 3, x1: x0 + 1.75 * w + 3, y0: snap - nr * rowH - lines.length * f.lh, y1: snap + nr * rowH + lines.length * f.lh };
+          const near = placed.concat(insetBoxes).filter((b) => collides([a], b));
           for (const [ux, k] of offs) {
-            const x = x0 + ux * w, y = snap + l1 + k * rowH, r = fits(cl, f, x, y);
+            const x = x0 + ux * w, y = snap + l1 + k * rowH, r = fits(cl, f, x, y, near);
             if (r) { put(cl, txt, f, x, y, r); return; }
           }
         }
       });
+      if (!replayed && !anim && !wz && performance.now() - lastInput >= 140) {
+        regionMemo.unshift({ W, H, s, ox, oy, sig, out, spots: new Map(regionSpot) });
+        regionMemo.length = Math.min(regionMemo.length, 6);
+      }
     }
 
     mark("cities");
@@ -1077,45 +1152,342 @@
     });
     g.stroke();
   }
-  function drawGlyphs(g, ox, oy, s, lw, lh, lensOn) {
-    const hp = R * s;
-    const mtn = new Path2D(), snow = new Path2D(), hill = new Path2D(), tree = new Path2D(), shadow = new Path2D();
-    const terr = cols.terrain || [], cov = cols.cover || [];
+  // ---------------------------------------------------------------- ink drawing (close zoom)
+  // From 11 px each hex is drawn in flat sepia ink over its colour, like an old chart: its land use (furrows, rows of olive
+  // trees, holm oaks, grass, forest crowns, scrub, dunes, reeds, scree), its relief (hills; sierras of 2–4 peaks by
+  // altitude, snow on «nieve y roca» and the high mountains, rising into the hex above) and its roofs and towns. Every hex
+  // draws its own from a seed (its id), so no two neighbours look alike. Marks keep a size in px: about as many are drawn
+  // per screen at every zoom, and so is the cost.
+  const TAU = Math.PI * 2;
+  // random numbers in [0, 1) seeded by a hex (mulberry32): seed(i, salt) starts hex i's stream (salt: one per use), rnd() reads it
+  let rs = 0;
+  function seed(i, salt) { rs = Math.imul((cols.id ? cols.id[i] : i) + 1, 0x9e3779b1) ^ salt; }
+  function rnd() {
+    rs = (rs + 0x6d2b79f5) | 0;
+    let t = Math.imul(rs ^ (rs >>> 15), 1 | rs);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  const HN = [[1, 0], [0.5, SQ3 / 2], [-0.5, SQ3 / 2]]; // a pointy-top hexagon's edge normals (and their opposites)
+  /** the part [t0, t1] of the line c + t·d (|d| = 1, relative to the hex centre) inside the hexagon of apothem a and, if
+   * given, the half-plane cut = [nx, ny, h] (nx·x + ny·y <= h); null if none */
+  function clipHex(cx, cy, dx, dy, a, cut) {
+    let t0 = -1e9, t1 = 1e9;
+    for (let k = 0; k < 3; k++) {
+      const nx = HN[k][0], ny = HN[k][1], pc = nx * cx + ny * cy, pd = nx * dx + ny * dy;
+      if (Math.abs(pd) < 1e-9) { if (Math.abs(pc) > a) return null; continue; }
+      const ta = (-a - pc) / pd, tb = (a - pc) / pd;
+      t0 = Math.max(t0, Math.min(ta, tb)); t1 = Math.min(t1, Math.max(ta, tb));
+    }
+    if (cut) {
+      const pc = cut[0] * cx + cut[1] * cy, pd = cut[0] * dx + cut[1] * dy;
+      if (Math.abs(pd) < 1e-9) { if (pc > cut[2]) return null; }
+      else if (pd > 0) t1 = Math.min(t1, (cut[2] - pc) / pd);
+      else t0 = Math.max(t0, (cut[2] - pc) / pd);
+    }
+    return t1 > t0 ? [t0, t1] : null;
+  }
+  const inHex = (x, y, a) => Math.abs(x) <= a && Math.abs(0.5 * x + 0.8660254 * y) <= a && Math.abs(0.5 * x - 0.8660254 * y) <= a;
+  /** the points of a jittered triangular lattice of spacing gs inside the hexagon of apothem a, a share drop left out */
+  function lattice(a, gs, drop, fn) {
+    const rh = gs * 0.866, ya = a * 1.155;
+    for (let y = -ya + rnd() * rh, j = 0; y <= ya; y += rh, j++) {
+      for (let x = -a + (j & 1 ? gs / 2 : 0) + rnd() * gs * 0.3; x <= a; x += gs) {
+        if (rnd() < drop) continue;
+        const px = x + (rnd() - 0.5) * gs * 0.6, py = y + (rnd() - 0.5) * rh * 0.6;
+        if (inHex(px, py, a)) fn(px, py);
+      }
+    }
+  }
+  /** parallel furrows sp px apart at angle th across the hexagon of apothem a (and the half-plane cut), ends a little ragged */
+  function furrows(P, sx, sy, a, sp, th, cut) {
+    const dx = Math.cos(th), dy = Math.sin(th), lim = a * 1.155;
+    for (let o = -lim + rnd() * sp; o < lim; o += sp) {
+      const cx = -dy * o, cy = dx * o, t = clipHex(cx, cy, dx, dy, a, cut);
+      if (!t) continue;
+      const t0 = t[0] + rnd() * sp * 0.5, t1 = t[1] - rnd() * sp * 0.5;
+      if (t1 - t0 < sp) continue;
+      P.moveTo(sx + cx + dx * t0, sy + cy + dy * t0); P.lineTo(sx + cx + dx * t1, sy + cy + dy * t1);
+    }
+  }
+  function drawInk(g, ox, oy, s, lw, lh, lensOn) {
+    const rho = R * s, a = rho * 0.866 * 0.82; // marks keep inside 82 % of the hex
+    const u = 1.2 + rho * 0.03, sp = 2.6 * u, lwT = 0.7 + rho * 0.006;
+    const LF = new Path2D(), L = new Path2D(), D = new Path2D(), TF = new Path2D();
+    const cov = cols.cover || [], terr = cols.terrain || [], elev = cols.elev || [];
+    const tree = (x, y, r, trunk) => {
+      TF.moveTo(x + r, y); TF.arc(x, y, r, 0, TAU);
+      if (trunk) { L.moveTo(x, y + r); L.lineTo(x, y + r * 1.7); }
+    };
     forVisible(ox, oy, s, lw, lh, (i, sx, sy) => {
-      if (cityByHex.has(i)) return;
+      seed(i, 0);
+      switch (cov[i]) {
+        case 0: { // cultivo: furrows; half the hexes are two plots with a hedge between them
+          const th = rnd() * Math.PI;
+          if (rnd() < 0.5) {
+            const ca = rnd() * Math.PI, nx = Math.cos(ca), ny = Math.sin(ca), h = (rnd() - 0.5) * a * 0.8;
+            furrows(LF, sx, sy, a, sp, th, [nx, ny, h]);
+            furrows(LF, sx, sy, a, sp * (0.8 + rnd() * 0.4), th + 1.2 + rnd() * 0.7, [-nx, -ny, -h]);
+            const t = clipHex(nx * h, ny * h, -ny, nx, a, null);
+            if (t) { L.moveTo(sx + nx * h - ny * t[0], sy + ny * h + nx * t[0]); L.lineTo(sx + nx * h - ny * t[1], sy + ny * h + nx * t[1]); }
+          } else furrows(LF, sx, sy, a, sp, th, null);
+          break;
+        }
+        case 1: { // olivar y viñedo: rows of trees, staggered
+          const th = rnd() * Math.PI, dx = Math.cos(th), dy = Math.sin(th), r = Math.max(0.8, u * 0.48), lim = a * 1.155;
+          for (let o = -lim + rnd() * sp, j = 0; o < lim; o += sp, j++) {
+            const cx = -dy * o, cy = dx * o, t = clipHex(cx, cy, dx, dy, a, null);
+            if (!t) continue;
+            for (let q = t[0] + (j & 1 ? sp * 0.5 : 0) + r; q < t[1] - r; q += sp) {
+              if (rnd() < 0.07) continue;
+              const x = sx + cx + dx * q, y = sy + cy + dy * q;
+              if (r < 1.5) D.rect(x - r, y - r, 2 * r, 2 * r);
+              else { D.moveTo(x + r, y); D.arc(x, y, r, 0, TAU); }
+            }
+          }
+          break;
+        }
+        case 2: { // dehesa: a few holm oaks, well apart
+          const r = Math.max(1.5, rho * 0.1), pts = [];
+          for (let k = 0; k < 24 && pts.length < 6; k++) {
+            const x = (rnd() * 2 - 1) * a, y = (rnd() * 2 - 1) * a * 1.1;
+            if (!inHex(x, y, a - r) || pts.some((p) => (p[0] - x) ** 2 + (p[1] - y) ** 2 < (rho * 0.42) ** 2)) continue;
+            pts.push([x, y]); tree(sx + x, sy + y, r * (0.85 + rnd() * 0.3), true);
+          }
+          break;
+        }
+        case 3: { // pradera: tufts of grass
+          const v = Math.max(1.4, rho * 0.07);
+          lattice(a - v, Math.max(5, rho * 0.34), 0.3, (x, y) => {
+            x += sx; y += sy;
+            L.moveTo(x - v * 0.8, y - v * 1.1); L.lineTo(x, y); L.lineTo(x + v * 0.8, y - v * 1.1); L.moveTo(x, y); L.lineTo(x + v * 0.1, y - v * 1.5);
+          });
+          break;
+        }
+        case 4: { // bosque: crowns in clumps
+          const r = Math.max(1.8, rho * 0.15);
+          lattice(a - r * 0.5, Math.max(r * 1.9, 5.6), 0.2, (x, y) => tree(sx + x, sy + y, r * (0.8 + rnd() * 0.35), false));
+          break;
+        }
+        case 5: { // matorral: scattered bushes
+          const b = Math.max(1.3, rho * 0.06);
+          lattice(a - b * 2, Math.max(4.6, rho * 0.3), 0.35, (x, y) => {
+            x += sx; y += sy;
+            L.moveTo(x - b, y); L.arc(x, y, b, Math.PI, TAU);
+            if (rnd() < 0.5) { L.moveTo(x + b * 0.4, y); L.arc(x + b * 1.4, y, b, Math.PI, TAU); }
+          });
+          break;
+        }
+        case 6: { // desierto: dunes over a little stipple
+          for (let k = 0, nd = 2 + ((rnd() * 2) | 0); k < nd; k++) {
+            const w = rho * (0.2 + rnd() * 0.12), x = sx + (rnd() - 0.5) * (a - w) * 2, y = sy + (rnd() - 0.5) * a * 1.4;
+            L.moveTo(x - w, y); L.quadraticCurveTo(x + w * 0.3, y - w * 0.8, x + w, y);
+            L.moveTo(x - w * 0.5, y + w * 0.3); L.quadraticCurveTo(x + w * 0.3, y - w * 0.25, x + w * 0.7, y + w * 0.3);
+          }
+          lattice(a, Math.max(4, rho * 0.22), 0.5, (x, y) => D.rect(sx + x - 0.6, sy + y - 0.6, 1.2, 1.2));
+          break;
+        }
+        case 8: { // humedal: reeds and still water
+          const v = Math.max(1.4, rho * 0.07);
+          lattice(a - v * 1.5, Math.max(6, rho * 0.4), 0.2, (x, y) => {
+            x += sx; y += sy;
+            if (rnd() < 0.55) { L.moveTo(x - v * 0.7, y - v * 1.7); L.lineTo(x, y); L.lineTo(x + v * 0.7, y - v * 1.7); L.moveTo(x, y); L.lineTo(x, y - v * 2.1); }
+            else { L.moveTo(x - v * 1.5, y); L.lineTo(x + v * 1.5, y); L.moveTo(x - v * 0.7, y + v * 0.9); L.lineTo(x + v * 0.9, y + v * 0.9); }
+          });
+          break;
+        }
+        case 9: { // nieve y roca: scree
+          const v = Math.max(1.4, rho * 0.06);
+          lattice(a - v, Math.max(6, rho * 0.4), 0.45, (x, y) => { x += sx; y += sy; L.moveTo(x - v, y + v * 0.4); L.lineTo(x - v * 0.1, y - v * 0.6); L.lineTo(x + v, y + v * 0.5); });
+          break;
+        }
+        // 7, urbano: roofs, drawn with the towns
+      }
+    });
+    g.lineCap = "round"; g.lineJoin = "round";
+    // with a lens the same drawing goes over the lens colours, fainter and in plain black
+    const ink = (al) => (lensOn ? `rgba(0, 0, 0, ${(al * 0.6).toFixed(2)})` : `rgba(52, 36, 20, ${al})`);
+    // (and a faint light line under the dark one, so the marks still show on the darkest lens colours)
+    if (lensOn) { g.lineWidth = lwT + 1.4; g.strokeStyle = "rgba(255, 255, 255, 0.12)"; g.stroke(LF); g.stroke(L); }
+    g.lineWidth = lwT;
+    g.strokeStyle = ink(0.35); g.stroke(LF);
+    g.strokeStyle = ink(0.55); g.stroke(L);
+    g.fillStyle = lensOn ? ink(0.5) : "rgba(46, 52, 22, 0.62)"; g.fill(D);
+    // crowns: stroked wide, then filled over, so each clump keeps one outline
+    g.lineWidth = lwT * 2; g.strokeStyle = ink(0.75); g.stroke(TF);
+    g.fillStyle = lensOn ? "rgba(255, 255, 255, 0.14)" : "rgb(98, 126, 70)"; g.fill(TF);
+
+    // relief, row by row from the north: a sierra rises into the hex above and the row below overlaps it
+    const lwR = 0.9 + rho * 0.012, m = rho * 1.6;
+    // a hill or sierra is filled with its own hex's colour, a little lighter (the sunny side): it hides the marks behind it
+    // and its foot hardly shows
+    let F = null, S = null, Sh = null, Hh = null, Sn = null, rowY = NaN, open = false;
+    const fills = new Map(), light = new Map();
+    const lightOf = (c) => { let l = light.get(c); if (!l) light.set(c, (l = lensOn ? c : U.mix(c, "#f3e7c9", 0.13))); return l; };
+    const flush = () => {
+      if (!open) return;
+      fills.forEach((path, col) => { g.fillStyle = col; g.fill(path); });
+      fills.clear();
+      g.fillStyle = ink(0.24); g.fill(Sh);
+      g.fillStyle = lensOn ? "rgba(255, 255, 255, 0.55)" : "rgba(252, 252, 253, 0.95)"; g.fill(Sn);
+      g.lineWidth = lwT; g.strokeStyle = ink(0.5); g.stroke(Hh);
+      g.lineWidth = lwR; g.strokeStyle = ink(0.85); g.stroke(S);
+      open = false;
+    };
+    for (let k = 0; k < reliefOrd.length; k++) {
+      const i = reliefOrd[k], sx = X[i] * s + ox, sy = Y[i] * s + oy;
+      if (sx < -m || sx > lw + m || sy < -m || sy > lh + m || cityByHex.has(i)) continue;
+      if (Y[i] !== rowY) { flush(); rowY = Y[i]; }
+      if (!open) { S = new Path2D(); Sh = new Path2D(); Hh = new Path2D(); Sn = new Path2D(); open = true; }
+      const col = lightOf(hexFill[i]);
+      F = fills.get(col);
+      if (!F) fills.set(col, (F = new Path2D()));
+      seed(i, 1);
       const t = terr[i];
-      const sz = hp * 0.42;
-      if (t >= 2) {
-        const h = sz * (t === 3 ? 1.25 : 1.0);
-        const bx = sx - sz * 0.15, by = sy + sz * 0.45;
-        mtn.moveTo(bx - sz, by); mtn.lineTo(bx, by - h * 1.25); mtn.lineTo(bx + sz, by); mtn.closePath();
-        shadow.moveTo(bx, by - h * 1.25); shadow.lineTo(bx + sz, by); shadow.lineTo(bx + sz * 0.15, by); shadow.closePath();
-        if (t === 3) { snow.moveTo(bx - sz * 0.36, by - h * 0.8); snow.lineTo(bx, by - h * 1.25); snow.lineTo(bx + sz * 0.36, by - h * 0.8); snow.closePath(); }
-        const b2x = sx + sz * 0.7;
-        mtn.moveTo(b2x - sz * 0.6, by); mtn.lineTo(b2x, by - h * 0.75); mtn.lineTo(b2x + sz * 0.55, by); mtn.closePath();
-      } else if (t === 1) {
-        const by = sy + sz * 0.3;
-        hill.moveTo(sx - sz * 1.0, by); hill.quadraticCurveTo(sx - sz * 0.45, by - sz * 0.9, sx + sz * 0.1, by);
-        hill.moveTo(sx - sz * 0.1, by + sz * 0.05); hill.quadraticCurveTo(sx + sz * 0.45, by - sz * 0.7, sx + sz * 1.0, by + sz * 0.05);
-      } else if (cov[i] === 4 && hp >= 16) {
-        for (const [dx, dy] of [[-0.45, 0.1], [0.35, -0.2], [0.2, 0.45]]) {
-          const tx = sx + dx * hp, ty = sy + dy * hp, r = hp * 0.13;
-          tree.moveTo(tx + r, ty); tree.arc(tx, ty, r, 0, 7);
+      if (t === 1) {
+        // colinas: one or two rounded hummocks, hatched on their east side
+        const nh = rnd() < 0.45 ? 2 : 1;
+        for (let q = 0; q < nh; q++) {
+          const w = rho * (nh === 2 ? 0.3 : 0.4) * (0.85 + rnd() * 0.3), h = w * (0.55 + rnd() * 0.2);
+          const x = sx + (nh === 2 ? (q ? 0.32 : -0.3) * rho : 0) + (rnd() - 0.5) * rho * 0.2, y = sy + rho * (0.32 + (q ? 0.1 : 0));
+          F.moveTo(x - w, y); F.bezierCurveTo(x - w * 0.55, y - h * 1.33, x + w * 0.55, y - h * 1.33, x + w, y);
+          S.moveTo(x - w, y); S.bezierCurveTo(x - w * 0.55, y - h * 1.33, x + w * 0.55, y - h * 1.33, x + w, y);
+          for (const tt of [0.62, 0.76]) {
+            const bx = x + w * (-((1 - tt) ** 3) - 1.65 * (1 - tt) ** 2 * tt + 1.65 * (1 - tt) * tt * tt + tt ** 3), by = y - 4 * h * tt * (1 - tt);
+            Hh.moveTo(bx, by + lwR); Hh.lineTo(bx - w * 0.06, by + (y - by) * 0.75);
+          }
+        }
+      } else {
+        // sierras: 2–4 peaks by altitude, sugarloaf flanks, the east face of each shaded and hatched, snow on the high ones
+        const e = elev[i] || 0, np = t >= 3 ? 3 + (e > 1700) : 2 + (e > 1000) + (e > 1450), snowy = t >= 3 || cov[i] === 9;
+        const Hm = rho * Math.min(0.98, 0.58 + Math.max(0, e - 600) / 2600), Wg = rho * Math.min(1.6, 1.12 + 0.13 * np);
+        const base = sy + rho * 0.5, x0 = sx - Wg / 2 + (rnd() - 0.5) * rho * 0.12, top = (rnd() * np) | 0;
+        const pts = [[x0, base]]; // foot, summit, saddle, summit, …, foot
+        for (let p = 0; p < np; p++) {
+          const px = x0 + (Wg * (p + 0.5)) / np + ((rnd() - 0.5) * Wg * 0.3) / np, py = base - Hm * (p === top ? 1 : 0.6 + rnd() * 0.3);
+          if (p) { const pv = pts[pts.length - 1], sh = Math.min(base - pv[1], base - py) * (0.4 + rnd() * 0.2); pts.push([(pv[0] + px) / 2, base - sh]); }
+          pts.push([px, py]);
+        }
+        pts.push([x0 + Wg, base]);
+        // each flank bulges out a little: the control point sits near the summit, toward the flank's own foot
+        const ctl = (p, q) => [p[0] + (q[0] - p[0]) * 0.45, p[1] + (q[1] - p[1]) * 0.18];
+        F.moveTo(x0, base); S.moveTo(x0, base);
+        for (let p = 0; p < np; p++) {
+          const P0 = pts[2 * p], P = pts[2 * p + 1], P1 = pts[2 * p + 2], cw = ctl(P, P0), ce = ctl(P, P1);
+          F.quadraticCurveTo(cw[0], cw[1], P[0], P[1]); F.quadraticCurveTo(ce[0], ce[1], P1[0], P1[1]);
+          S.quadraticCurveTo(cw[0], cw[1], P[0], P[1]); S.quadraticCurveTo(ce[0], ce[1], P1[0], P1[1]);
+          // the east face: from the summit down its flank to the saddle, then down a valley line to the foot below the summit
+          const fx = P[0] + (P1[0] - P[0]) * 0.15;
+          Sh.moveTo(P[0], P[1]); Sh.quadraticCurveTo(ce[0], ce[1], P1[0], P1[1]); Sh.lineTo(fx, base);
+          const d = (base - P[1]) * 0.32, q = (A, C, B, t) => (1 - t) * (1 - t) * A + 2 * (1 - t) * t * C + t * t * B;
+          if (snowy) {
+            const tw = 1 - Math.min(0.9, d / (P0[1] - P[1])), te = Math.min(0.9, d / (P1[1] - P[1]));
+            const ax = q(P0[0], cw[0], P[0], tw), ay = q(P0[1], cw[1], P[1], tw), bx = q(P[0], ce[0], P1[0], te), by = q(P[1], ce[1], P1[1], te);
+            // the flanks' top parts (de Casteljau): control points on the segments towards the summit
+            Sn.moveTo(ax, ay); Sn.quadraticCurveTo(cw[0] + (P[0] - cw[0]) * tw, cw[1] + (P[1] - cw[1]) * tw, P[0], P[1]);
+            Sn.quadraticCurveTo(P[0] + (ce[0] - P[0]) * te, P[1] + (ce[1] - P[1]) * te, bx, by);
+            Sn.lineTo(P[0] + (bx - P[0]) * 0.35, P[1] + d * 0.75); Sn.lineTo(P[0] - (P[0] - ax) * 0.2, P[1] + d * 1.05);
+            S.moveTo(bx, by); S.lineTo(P[0] + (bx - P[0]) * 0.35, P[1] + d * 0.75); S.lineTo(P[0] - (P[0] - ax) * 0.2, P[1] + d * 1.05); S.lineTo(ax, ay);
+            S.moveTo(P1[0], P1[1]);
+          }
+          const nh = Math.max(2, Math.min(6, Math.round((P1[0] - P[0]) / (1.6 * u))));
+          for (let k2 = 1; k2 <= nh; k2++) {
+            const f = k2 / (nh + 1), hx = q(P[0], ce[0], P1[0], f), hy = q(P[1], ce[1], P1[1], f);
+            if (snowy && hy < P[1] + d * 1.1) continue;
+            Hh.moveTo(hx, hy + lwR); Hh.lineTo(hx + (fx - hx) * 0.45, hy + (base - hy) * 0.45);
+          }
+        }
+      }
+    }
+    flush();
+  }
+  // houses in flat elevation, whitewashed with tiled roofs; b: one row's paths (rows go back to front). Filled shapes are
+  // left open (a fill closes them; a roof's foot is the wall's top edge)
+  function house(b, x, yb, w, h, gable) {
+    const x0 = x - w / 2, top = yb - h, ov = w * 0.1;
+    b.wall.rect(x0, top, w, h);
+    if (gable) { b.roof.moveTo(x0 - ov, top); b.roof.lineTo(x, top - w * 0.5); b.roof.lineTo(x0 + w + ov, top); }
+    else { const rh = w * 0.34; b.roof.moveTo(x0 - ov, top); b.roof.lineTo(x0 + w * 0.2, top - rh); b.roof.lineTo(x0 + w * 0.8, top - rh); b.roof.lineTo(x0 + w + ov, top); }
+    if (w >= 6) b.dark.rect(x - w * 0.11, yb - h * 0.55, w * 0.22, h * 0.55);
+  }
+  function tower(b, x, yb, w, h) { // church tower: belfry, tiled spire, cross
+    const x0 = x - w / 2, top = yb - h, ov = w * 0.12;
+    b.wall.rect(x0, top, w, h);
+    b.roof.moveTo(x0 - ov, top); b.roof.lineTo(x, top - w * 0.95); b.roof.lineTo(x0 + w + ov, top);
+    b.dark.moveTo(x - w * 0.2, top + w * 0.95); b.dark.lineTo(x - w * 0.2, top + w * 0.45); b.dark.arc(x, top + w * 0.45, w * 0.2, Math.PI, TAU); b.dark.lineTo(x + w * 0.2, top + w * 0.95);
+    b.ink.moveTo(x, top - w * 0.95); b.ink.lineTo(x, top - w * 1.45); b.ink.moveTo(x - w * 0.22, top - w * 1.24); b.ink.lineTo(x + w * 0.22, top - w * 1.24);
+  }
+  function arcade(b, x, yb, w, h, na) { // the plaza mayor's arcaded front
+    const x0 = x - w / 2, top = yb - h, aw = (w / na) * 0.3;
+    b.wall.rect(x0, top, w, h);
+    b.roof.rect(x0 - w * 0.03, top - h * 0.24, w * 1.06, h * 0.24);
+    for (let k = 0; k < na; k++) {
+      const ax = x0 + ((k + 0.5) * w) / na;
+      b.dark.moveTo(ax - aw, yb); b.dark.lineTo(ax - aw, yb - h * 0.42); b.dark.arc(ax, yb - h * 0.42, aw, Math.PI, TAU); b.dark.lineTo(ax + aw, yb);
+    }
+  }
+  function drawTowns(g, ox, oy, s, lw, lh, lensOn) {
+    const rho = R * s, a = rho * 0.866 * 0.84, towns = rho >= 14, cov = cols.cover || [];
+    const lwH = Math.max(0.5, Math.min(1.1, rho * 0.025));
+    const rowsOf = () => { const rows = []; return [rows, (j) => rows[j] || (rows[j] = { wall: new Path2D(), roof: new Path2D(), dark: new Path2D(), ink: new Path2D() })]; };
+    const flush = (rows) => rows.forEach((b) => {
+      g.fillStyle = "#efe7d6"; g.fill(b.wall);
+      g.fillStyle = "#b5593a"; g.fill(b.roof);
+      g.fillStyle = "rgba(52, 36, 20, 0.8)"; g.fill(b.dark);
+      g.lineWidth = lwH; g.strokeStyle = "rgba(52, 36, 20, 0.75)"; g.stroke(b.wall); g.stroke(b.roof); g.stroke(b.ink);
+    });
+    g.globalAlpha = lensOn ? 0.8 : 1;
+    g.lineJoin = "round";
+    // roofs over the hexes of urban cover, in rows with a street here and there (round a town drawn on its hex)
+    const [roofs, roofRow] = rowsOf();
+    forVisible(ox, oy, s, lw, lh, (i, sx, sy) => {
+      if (cov[i] !== 7) return;
+      const hole = towns && cityByHex.has(i) ? a * 0.62 : 0;
+      seed(i, 2);
+      const ut = Math.max(2.6, rho * 0.16);
+      for (let y = sy - a + ut, j = 0; y <= sy + a * 1.1; y += ut * 1.05, j++) {
+        for (let x = sx - a + rnd() * ut * 0.6; x <= sx + a; ) {
+          const w = ut * (0.75 + rnd() * 0.5), h = ut * (0.5 + rnd() * 0.25);
+          if (rnd() < 0.12) { x += ut * 0.8; continue; }
+          if (inHex(x - sx - w / 2, y - sy, a) && inHex(x - sx + w / 2, y - sy, a) && inHex(x - sx, y - sy - h - w * 0.5, a) && !(hole && inHex(x - sx, y - sy - h / 2, hole))) house(roofRow(j), x, y, w, h, rnd() < 0.5);
+          x += w + ut * 0.15;
         }
       }
     });
-    g.lineJoin = "round";
-    if (lensOn) {
-      g.fillStyle = "rgba(0,0,0,0.18)"; g.fill(mtn);
-      g.strokeStyle = "rgba(0,0,0,0.3)"; g.lineWidth = 1; g.stroke(mtn); g.stroke(hill);
-      return;
+    flush(roofs);
+    if (towns) {
+      // each town on its hex, by size: three or four houses (tier 4), more with a church (3, 2), a crowd with towers
+      // (the big six); capitals have a church and their arcaded plaza mayor
+      const [rows, row] = rowsOf(), done = new Set();
+      for (const c of cities) { // biggest first: on a hex shared by two towns the bigger is drawn
+        const i = c.hex;
+        if (i == null || i < 0 || done.has(i)) continue;
+        done.add(i);
+        const sx = X[i] * s + ox, sy = Y[i] * s + oy;
+        if (sx < -2 * rho || sx > lw + 2 * rho || sy < -2 * rho || sy > lh + 2 * rho) continue;
+        seed(i, 3);
+        const u = Math.max(3, rho * 0.23) * (c.tier === 1 ? 1.12 : 1), cap = !!c.capital;
+        const plan = c.tier === 1 ? [4, 5, 5, 4] : c.tier === 2 ? [3, 4, 3] : c.tier === 3 ? [2, 3] : rnd() < 0.5 ? [1, 2] : [2, 2];
+        const nt = c.tier === 1 ? 2 + (rnd() < 0.5) : c.tier <= 3 || cap ? 1 : 0;
+        const towersAt = (c.tier === 1 ? [[0, 1], [0, 3], [1, 2]] : [[0, plan[0] >> 1]]).slice(0, nt).map(([j, k]) => j + "," + k);
+        const nr = plan.length, step = u * 1.12, base = sy + rho * 0.46;
+        // the town's box (crosses and eaves included): its banner and wonder badge go round it, and it takes the pointer cursor
+        const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: base, id: c.id };
+        const ext = (x, hw, top) => { box.x0 = Math.min(box.x0, x - hw); box.x1 = Math.max(box.x1, x + hw); box.y0 = Math.min(box.y0, top); };
+        for (let j = 0; j < nr; j++) {
+          const b = row(j), yb = base - (nr - 1 - j) * u * 0.92, cnt = plan[j], x0 = sx - ((cnt - 1) * step) / 2 + (j & 1 ? u * 0.22 : -u * 0.1);
+          for (let k = 0; k < cnt; k++) {
+            const x = x0 + k * step + (rnd() - 0.5) * u * 0.2;
+            if (cap && j === nr - 1 && cnt >= 2 && k === (cnt - 1) >> 1) { const w = step * 2 - u * 0.15; arcade(b, x + step / 2, yb, w, u * 0.72, 3); ext(x + step / 2, w * 0.53, yb - u * 0.9); k++; }
+            else if (towersAt.includes(j + "," + k)) { const h = u * (1.7 + rnd() * 0.4); tower(b, x, yb, u * 0.55, h); ext(x, u * 0.35, yb - h - u * 0.8); }
+            else { const w = u * (0.85 + rnd() * 0.25), h = u * (0.6 + rnd() * 0.2), gable = rnd() < 0.55; house(b, x, yb, w, h, gable); ext(x, w * 0.6, yb - h - w * (gable ? 0.5 : 0.34)); }
+          }
+        }
+        layer.towns.set(i, box);
+      }
+      flush(rows);
     }
-    g.fillStyle = "rgba(120, 100, 80, 0.85)"; g.fill(mtn);
-    g.fillStyle = "rgba(50, 38, 28, 0.45)"; g.fill(shadow);
-    g.strokeStyle = "rgba(45, 32, 20, 0.75)"; g.lineWidth = Math.max(1, hp * 0.05); g.stroke(mtn);
-    g.fillStyle = "rgba(245, 248, 250, 0.95)"; g.fill(snow);
-    g.strokeStyle = "rgba(70, 52, 30, 0.6)"; g.lineWidth = Math.max(1, hp * 0.07); g.stroke(hill);
-    g.fillStyle = "rgba(25, 60, 32, 0.75)"; g.fill(tree);
+    g.globalAlpha = 1;
   }
 
   /** lower case, no accents: «València» and «Valencia» are the same label */
@@ -1287,8 +1659,8 @@
     let rx = Math.round(xq), rz = Math.round(zq), ry = Math.round(yq);
     const dxq = Math.abs(rx - xq), dyq = Math.abs(ry - yq), dzq = Math.abs(rz - zq);
     if (dxq > dyq && dxq > dzq) rx = -ry - rz; else if (dyq <= dzq) rz = -rx - ry;
-    const i = keyIndex.get(key(rx, rz));
-    return i === undefined ? -1 : i;
+    const g = axGrid, a = rx - g.q0, b = rz - g.r0;
+    return a < 0 || b < 0 || a >= g.w || b >= g.h ? -1 : g.a[b * g.w + a];
   };
   M.hitLabel = function (sx, sy) {
     const L = layer;
@@ -1303,6 +1675,13 @@
     return hit;
   };
   M.screenOf = function (i) { return { x: X[i] * view.s + view.ox, y: Y[i] * view.s + view.oy }; };
+  /** screen point p over the town drawn on hex i (from 14 px), whose click opens the city: it takes the pointer cursor */
+  function onTown(i, p) {
+    const L = layer, b = L && L.towns && L.towns.get(i);
+    if (!b) return false;
+    const lx = p.x - (view.ox - L.ox - L.mx), ly = p.y - (view.oy - L.oy - L.my);
+    return lx >= b.x0 - 3 && lx <= b.x1 + 3 && ly >= b.y0 - 3 && ly <= b.y1 + 3; // 3 px of slack, as round a marker dot
+  }
 
   // ---------------------------------------------------------------- input
   let lastPtr = null; // last mouse position over the canvas (null on touch / after leaving)
@@ -1354,7 +1733,7 @@
       if (e.pointerType === "mouse") {
         const i = M.hexAt(p.x, p.y);
         const lab = M.hitLabel(p.x, p.y);
-        canvas.style.cursor = lab ? "pointer" : "";
+        canvas.style.cursor = lab || onTown(i, p) ? "pointer" : "";
         // fifth argument: the banner / wonder under the pointer (as M.hitLabel), or null
         if (i !== hover) { M.setHover(i); emit("hover", i, p, e, undefined, lab); }
         else emit("hover", i, p, e, true, lab);

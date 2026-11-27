@@ -48,9 +48,15 @@
       const sub = (r) => (r.kind === "prov" ? "📜 Taifa" : r.kind === "ccaa" ? "Comunidad" : provNames[r.prov] || r.prov || "");
       const input = $("search"), list = $("searchResults");
       // a short placeholder that fits a phone's top bar; «/» badge and the keyboard's search key
-      const placeholder = () => { input.placeholder = U.isMobile() ? "Buscar…" : "Buscar municipio o taifa…"; };
+      // (round 2: two more buttons in the bar, so on a desktop the hint is picked by the room the box really has)
+      const placeholder = () => {
+        const cs = getComputedStyle(input), w = input.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
+        // measured in the box itself: the long hint takes 162 px of text room and the middle one 122 (no room known: the long one)
+        input.placeholder = U.isMobile() || w < 121.5 ? "Buscar…" : w < 161.5 ? "Buscar municipio…" : "Buscar municipio o taifa…";
+      };
       placeholder();
       window.addEventListener("resize", placeholder);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(placeholder);
       input.setAttribute("enterkeyhint", "search");
       input.setAttribute("aria-label", "Buscar municipio, ciudad, taifa o comunidad");
       input.insertAdjacentHTML("afterend", '<kbd class="search-key" aria-hidden="true" title="Pulsa / para buscar">/</kbd>');

@@ -13,13 +13,13 @@
       t.style.left = Math.round(fr.x + fr.w / 2) + "px";
       t.style.maxWidth = Math.round(Math.max(160, Math.min(520, fr.w - 16))) + "px";
     }
-    function toast(msg) {
+    function toast(msg, ms) {
       const t = $("toast");
       t.textContent = msg;
       t.hidden = false;
       placeToast();
       clearTimeout(toastT);
-      toastT = setTimeout(() => (t.hidden = true), 4200);
+      toastT = setTimeout(() => (t.hidden = true), ms > 0 ? ms : 4200);
     }
 
     return { toast, placeToast };

@@ -82,40 +82,147 @@ All coordinates are projected metres (post-inset), y north-up (the frontend flip
            "city":["28079"|null],"wonder":["w_alhambra"|null],"resource":[idx|null],
            "food":[int],"prod":[int],"gold":[int],"sci":[int],"cult":[int],"faith":[int],
            "tour":[int],"joy":[int],
-           "<lensField>":[number|null], ...}}
+           "<lensField>":[number|null], ...,
+           "q":[int],"r":[int],"inset":[0|1]},
+   "resourceRules":{"vino":"...", ...}}
   ```
   Yields are small integers 0–12 like a strategy game (game names: Comida, Producción, Oro,
-  Ciencia, Cultura, Fe, Turismo, Alegría). Any lens field referenced by `lenses.json` exists in
-  `cols`.
+  Ciencia, Cultura, Fe, Turismo, Alegría). **Yields are percentile grades, not quantities**: each one is
+  `round(12·p^1.6)` of the percentile `p` of a weighted mix of component percentiles (recipes in
+  `meta.howYieldsParts`), so a 6 is not "twice" a 3 and yields of different kinds do not add up. Any lens field
+  referenced by `lenses.json` exists in `cols`; today: `pop dens income unemp gdpPc age65 foreign tertiary lifeExp
+  precipYear tmaxJul tminJan hotDays frostDays sunHours quakes fireHa barsPer10k barChurch roundabouts100 mercadonaKm
+  popChange guiri windTurbines castles churchesPer10k bars churches gini ageMean hhSingle youthVsOld military
+  lidlVsMercKm motherAge popChange21`. `q`, `r`: axial lattice coordinates from `work/out/grid.json` ((0, 0) = Puerta
+  del Sol; Canarias already shifted into its box); `inset` 1 = a Canarias hex. `resourceRules` = `meta.resourceRules`.
+  **Hex id = index in `cols` (and in grid.json), never renumbered**: an id always means the same (q, r); see "Frozen ids".
 - `geo.json`: `{"neighbors":[{"name":"Portugal","label":"Aquí hay dragones","rings":[[[x,y],...]]}],
   "rivers":[{"name":"Ebro","lines":[[[x,y],...]]}],
-  "seaLabels":[{"text":"Mar Mediterráneo","x":..,"y":..}], "provLabels":[{"prov":"28","name":"Madrid","x":..,"y":..}]}`
+  "seaLabels":[{"text":"Mar Mediterráneo","x":..,"y":..}], "provLabels":[{"prov":"28","name":"Madrid","x":..,"y":..}],
+  "insets":[{"id","label","box"}], "frame":[x0,y0,x1,y1],
+  "ccaaLabels":[{"ccaa":"13","name":"Comunidad de Madrid","short":"Madrid","x":..,"y":..,"hex":..}]}` (`frame` = the
+  extent the neighbours are clipped to; `ccaaLabels` = the hex deepest inside each community).
 - `cities.json`: array of
   `{"id":"28079","name":"Madrid","prov":"28","provName":"Madrid","ccaa":"13","ccaaName":"Comunidad de Madrid",
     "hex":123,"x":..,"y":..,"pop":3416771,"tier":1,"capital":"estado|ccaa|prov|null",
     "epithet":"Capital del Reino y de los atascos",
-    "districts":[{"key":"campus","label":"Campus","icon":"🎓","reason":"27 universidades (OSM)"}],
+    "districts":[{"key":"campus","label":"Campus","icon":"🎓","reason":"27 universidades (OSM)","lq":2.1,"level":"muni"}],
     "citizens":[{"label":"Información y comunicaciones","share":0.071,"natShare":0.032,"lq":2.2}],
     "citizensNote":"Empresas por actividad (INE DIRCE 2024)",
     "yields":{"food":..,"prod":..,"gold":..,"sci":..,"cult":..,"faith":..,"tour":..,"joy":..},
     "stats":{"income":..,"age65":..,"foreign":..,"unemp":..,"bars":..,"churches":..},
     "wonders":["w_..."],"fun":["1 de cada 4 ..."]}`
   Cities = municipalities ≥ 20 000 inhabitants + every province capital + Ceuta + Melilla.
-  tier: 1 = ≥ 500k, 2 = ≥ 100k, 3 = ≥ 50k, 4 = rest.
-- `wonders.json`: `[{"id":"w_alhambra","name":"Alhambra","kind":"cultural|natural|moderna|meme",
-  "hex":..,"x":..,"y":..,"city":"18087"|null,"rule":"Patrimonio Mundial UNESCO + 2,7 M visitantes",
-  "stat":"2,7 M visitantes (2023)","source":"..."}]`
+  tier: 1 = ≥ 500k, 2 = ≥ 100k, 3 = ≥ 50k, 4 = rest. City id = INE 5-digit code (stable).
+  `districts[].lq` (optional) = location quotient shown as «×2,1»; `districts[].level` = `"muni"` when the city's own
+  data proves the district, `"prov"` when it comes from a provincial figure (Zona Industrial from the provincial VAB,
+  Huerta from provincial farm employment).
+- `wonders.json`: `[{"id":"w_unesco_314","name":"Alhambra, Generalife y Albaicín de Granada","kind":"cultural|natural|moderna|meme",
+  "hex":..,"x":..,"y":..,"city":"18087"|null,"rule":"Patrimonio Mundial UNESCO desde 1984",
+  "stat":"Alhambra y Generalife: 2,7 M visitantes (2025)","source":"...","short":"Alhambra y Albaicín"}]`
+  `stat` = the figure (visitors, capacity, flavour), `rule` = why it is a wonder (never empty; the UNESCO sites
+  without a visitor figure carry the listing in `stat` and say only «Uno de los 50 de España» in `rule`, so that
+  «stat · rule» never repeats itself). `short` = the map label, at most
+  28 characters, written by hand from the official name (`WONDER_SHORT` in the join; equal to `name` when it fits).
+  Ids: `w_unesco_<WHC id>`; `w_pn_*`, `w_top_*`, `w_estadio_*`, `w_meme_*` are frozen in the curated lists of
+  `work/scripts/culture/build.py` (field `id` of the culture.json point layers), never their list position.
 - `lenses.json`: `[{"key":"siesta","label":"Índice Siesta","group":"serio|meme","field":"tmaxJul",
-  "scale":"seq|div|log|cat","palette":"heat","unit":"°C","desc":"...","source":"Open-Meteo ERA5"}]`
-  (aim for ~20 lenses, at least 8 meme ones). `group:"base"` = the default terrain view.
+  "scale":"seq|div|log|cat","palette":"heat","unit":"°C","desc":"...","source":"E-OBS v31.0e · ERA5 (2015-2024)",
+  "center":0,"better":"up|down|null","level":"hex|muni|prov|ccaa","year":2025|"2015-2024"|null,
+  "note":"..."|null,"icon":"😴"}]`
+  (aim for ~20 lenses, at least 8 meme ones). `group:"base"` = the default terrain view. `center` (div scales, and
+  `barIglesia` = 1 on its log scale) = the neutral middle; `better` = legend arrow (more is better / worse, null =
+  no verdict). `level` = the finest geography the figure really has: `hex` (computed per hexagon: points, climate grid,
+  elevation), `muni` (municipal figures spread over hexagons by area), `prov` / `ccaa` (one value painted on the whole
+  province / community; the join checks this against the column). `year` = data year (number) or period
+  (`"AAAA-AAAA"`), null only for `terreno` (no field). `note` = the caveat, apart from `desc` (null when there is
+  none). `icon` = one emoji. Every `source` names its year.
 - `advisors.json`: `[{"key":"cunado","name":"El Cuñado","role":"Asesor de todo","avatar":"🧔",
-  "quote":"...","items":[{"text":"...","hex":123|null,"city":"28079"|null}]}]` — 9 advisors.
+  "quote":"...","items":[{"text":"...","hex":123|null,"city":"28079"|null,"prov":"28"}]}]` — 9 advisors.
+  `prov` (optional) = the province an item is about. Each Cuñado item also has `"x":"barsPer10k","y":"age65",
+  "rho":0.77,"n":50`: the pair behind the sentence as `explorer_provs` keys, its Spearman ρ (2 decimals, as printed)
+  and the number of provinces (Ceuta and Melilla are left out of the Cuñado's ρ, so the Explorer over 52 may differ
+  a little).
 - `explorer_munis.json` / `explorer_provs.json`:
   `{"fields":{"pop":{"label":"Población","unit":"hab","desc":"...","source":"..."}},
     "cols":{"code":[...],"name":[...],"prov":[...],"pop":[...], ...}}` — one entry per municipality
-  (≈8 131) / province (52). For munis, `hex` col = hex id holding most of it (for map linking).
-- `meta.json`: `{"title","subtitle","built","sources":[{name,publisher,url,license,year}],
-  "disclaimers":[...],"jokes":[...],"counts":{...}}`
+  (≈8 131) / province (52). For munis, `hex` col = hex id holding most of it (for map linking; a city's own hex).
+  Besides `code`, `name`, `prov` (munis) / `ccaa` (provs) and `hex`, `cols` has one column per key of `fields`, and each
+  field describes itself (`label`, `unit`, `desc`, `source` with its year), so the column names are data, not schema.
+- `meta.json`: `{"title","subtitle","built","sources":[...],"howYields":{...},"resourceRules":{...},
+  "resourceCounts":{...},"disclaimers":[...],"jokes":[...],"droppedLenses":[...],"counts":{...},
+  "method":{...},"howYieldsParts":{...}}`
+  - `sources[]`: `{name, publisher, url, license, year, curated, id, nameEs, licenseEs, group, usedFor, retrieved,
+    files, bytes, note}`. `id` = the agent's source id (`ine_epa`, `osm`...). `licenseEs` = the license in Spanish, to
+    print instead of `license` (equal to it where it was already Spanish). `url` = a page a person can open (the agents
+    keep the endpoint they downloaded from); `""` when there is no single page (`curated_visits`: each monument cites
+    its own source in `wonders[].source`). `nameEs` = Spanish name. `group` = `territorio | gente | economia | clima |
+    osm | curadas` (`curadas` = heritage, wonders and hand-made lists, Wikidata included; `curated` says whether the
+    list itself is hand-made). `usedFor` = `{"lenses":[lens keys],"yields":[yield keys],"resources":[resource names],
+    "also":[other places, Spanish text]}`, crossed from lenses.json, `howYieldsParts` and `resourceRules`.
+    `retrieved` = date (`AAAA-MM-DD`) of the newest cached download in `work/raw`, `files` / `bytes` = that cache.
+    `note` = the source's limit, in Spanish. The join asks every `url` (HEAD, then GET) and lists any 4xx/5xx in
+    ERRORS, which makes it exit with code 1; a 429 (too many requests) is asked again after a pause and, if it
+    persists, only logged, like no answer at all (`--no-url-check` skips it; the result goes to
+    `work/raw/join/url_check.json`).
+  - `howYields` = one Spanish sentence per yield (+ `escala`); `howYieldsParts` = the same recipes as data:
+    `{"food":[{"weight":0.5,"label":"...","source":"CORINE Land Cover 2018","sourceIds":["clc2018"]}, ...], ...}`
+    (weights add up to 1 per yield; `sourceIds` are `sources[].id`).
+  - `resourceRules` = rule text per resource; `resourceCounts` = hexes showing each resource (one per hex, first rule
+    that matches); `droppedLenses` = lenses left out for lack of data; `counts` = headline counts (Spanish keys).
+  - `method` = how the map is built, four blocks, each with numbers and a ready-to-print Spanish `text`:
+    `grid` `{crs:"EPSG:3035", crsName, orient, hexKm:10, hexR, hexKm2, n, nCanarias, landShare:0.4, nForced,
+    origin:{q:0,r:0,hex,label}, text}`; `cities` `{n, minPop:20000, nMinPop, nCapitalsBelow,
+    tiers:[{tier,minPop,n}], text}`; `terrain` `{source, samples:61, thresholds:{colinas:{relief,mean},
+    montaña:{relief,mean}, "alta montaña":{max,mean}}, classes:[{key,n,rule}], text}`; `cover` `{source, rule,
+    classes:[{key,n,clc:[CORINE codes]}], text}`. Thresholds and the CORINE grouping are those of
+    `work/scripts/geo/s5_write.py`; the counts are read from grid.json.
+
+## Frozen ids (`work/out/ids.lock.json`)
+
+The game and the trailer rely on stable ids: hex = id of hexes.json, city = INE 5-digit code, province = 2 digits,
+wonder = `w_*` id. The join writes `work/out/ids.lock.json` (`hex[i] = [q, r]` of hex id i; `wonders` and `cities`:
+id -> hex id) and **stops before writing anything** if a published id disappears or moves (a hex whose (q, r)
+changes, a wonder or city that vanishes or changes hex). New ids are appended by a build into `site/data`; a build with
+`--out DIR` checks but does not touch the lock. To accept a deliberate change, edit the lock by hand.
+A new curated wonder gets a new id in its list in `work/scripts/culture/build.py` (`TOP`, `LIGA`, `MEME`, `OAPN`);
+never renumber the others.
+
+## Regenerating
+
+`cd work && .venv/bin/python -I scripts/join/build_site_data.py` (options: `--out DIR` for a test copy,
+`--no-url-check`), then from the app folder `python3 -I work/scripts/join/patch_site_data.py site/data` (thousands
+dot in 4-digit counts). Regenerating must not change any existing key or value: compare with the JSON of git HEAD.
+The join prints `ERRORS: none` and exits with 0 when every check passes; any error exits with 1 (the files are already
+written: do not publish them as they are).
+
+## Link parameters (`#hash`, read by `applyHash` in `site/src/app.js`)
+
+Never rename or remove one; only add.
+
+| param | value | meaning |
+|---|---|---|
+| `l=` | lens key | active lens (`l=bares`) |
+| `c=` | INE 5-digit code | open city sheet (`c=28079`); excludes `p=` |
+| `p=` | province code (2 digits) | open province sheet (`p=44`), only when no city is open |
+| `a=` | advisor key | open advisor panel (`a=cunado`) |
+| `e=` | `1` | Explorer open |
+| `v=` | `x,y,hexPx` | view centre and zoom. **`v=` is in the data's coordinates** (hexes.json metres, Canarias in its original box), whatever the screen does with the inset (in portrait phones the box moves under Andalucía and `v=` is translated back). Left out while the map has not been moved: whoever opens the link gets Spain fitted to their screen |
+| `al=` | section | open Almanaque section (`como`, `rendimientos`, `terreno`, `lentes`, `recursos`, `maravillas`, `fuentes`, `avisos`), written and read by the share lane through `A.almanacSection()` / `A.openAlmanac()` |
+
+Unknown or broken values are ignored without error.
+
+## Browser storage (`localStorage`, all keys prefixed `taifas:`)
+
+Per-viewer conveniences only (it can be empty or blocked; the site works without it). Values are JSON unless noted.
+
+| key | written by | value |
+|---|---|---|
+| `taifas:lens` | ui/lenses.js | last lens key |
+| `taifas:explorer` | ui/explorer.js | `{ds, x, y, logX, logY}`: last dataset and axes |
+| `taifas:visited` | app.js | `true` after the first visit (no welcome «bando» again) |
+| `taifas:topbar` | ui/topbar.js | plain string `"tesoro"` (default) or `"lideres"`: Tesoro del Reino or leaders per yield |
+| `taifas:almanac` | ui/help.js | last Almanaque section read (`"como"`, `"fuentes"`...; the keys of `al=`): it reopens there |
 
 ## Tone guide (memes)
 

@@ -6,7 +6,8 @@
   let ROW_H = 26; // follows the CSS --ex-row-h (taller rows on mobile)
   let D = {}; // {munis: {fields, cols}, provs: {...}}
   let hooks = {};
-  const st = { ds: "munis", x: null, y: null, logX: false, logY: false, sortKey: null, sortDir: -1, q: "", hot: -1 };
+  // omit: codes left out of the table, the plot and ρ (E.show: the Cuñado's 50 provinces); any change of axis or dataset ends it
+  const st = { ds: "munis", x: null, y: null, logX: false, logY: false, sortKey: null, sortDir: -1, q: "", hot: -1, omit: null };
   let rows = []; // filtered + sorted row indices
   let inFilter = null; // Uint8Array for current filter
   let el = {};
@@ -38,12 +39,13 @@
     if (seg) { seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "Conjunto de datos"); }
     el.dsBtns.forEach((b) => {
       if (!D[b.dataset.ds]) b.disabled = true;
-      b.addEventListener("click", () => { if (D[b.dataset.ds]) { st.ds = b.dataset.ds; st.sortKey = null; setupDataset(); } });
+      b.addEventListener("click", () => { if (D[b.dataset.ds]) { st.ds = b.dataset.ds; st.sortKey = null; st.omit = null; setupDataset(); } });
     });
     const axisChanged = () => {
       // a sort on a column that is no longer shown would be invisible
       if (st.sortKey && !["name", "prov", st.x, st.y].includes(st.sortKey)) st.sortKey = null;
       syncLogBoxes();
+      if (st.omit) { st.omit = null; applyFilter(); return; }
       el.scroll.scrollTop = 0;
       refresh();
     };
@@ -82,8 +84,34 @@
   };
 
   E.open = function () { opened = true; el.root.hidden = false; readRowH(); renderHead(); requestAnimationFrame(() => { drawPlot(); renderRows(); }); };
-  E.close = function () { opened = false; el.root.hidden = true; el.tip.hidden = true; tapArmed = -1; setHot(-1); };
+  E.close = function () { opened = false; el.root.hidden = true; el.tip.hidden = true; tapArmed = -1; setHot(-1); if (st.omit) { st.omit = null; applyFilter(); } };
   E.isOpen = () => opened;
+  /** open the explorer on a dataset and two axes, the table sorted by y (the advisors: «Demuéstramelo», «Ver las 52»).
+   * o = {ds, x, y, omit}: omit lists codes left out of the table, the plot and ρ (Ceuta and Melilla for the Cuñado's 50) */
+  E.show = function (o) {
+    o = o || {};
+    if (!el.root) return false;
+    if (o.ds && D[o.ds]) st.ds = o.ds;
+    const f = numericFields();
+    if (o.x && f.includes(o.x)) st.x = o.x;
+    if (o.y && f.includes(o.y)) st.y = o.y;
+    st.sortKey = null; st.q = ""; el.search.value = "";
+    st.omit = Array.isArray(o.omit) && o.omit.length && ds().cols.code ? new Set(o.omit.map(String)) : null;
+    setupDataset();
+    if (!opened) {
+      // the same door as the top bar's button (ui/explorer-link.js makes room for it), as a link's e=1 does
+      const b = document.getElementById("btnExplorer");
+      if (b && !b.hidden) b.click(); else E.open();
+    }
+    return true;
+  };
+  /** «sin Ceuta ni Melilla»: the names of the omitted rows */
+  function omitWords() {
+    if (!st.omit) return "";
+    const d = ds(), names = [];
+    (d.cols.code || []).forEach((c, i) => { if (st.omit.has(String(c))) names.push(d.cols.name[i]); });
+    return names.length ? "sin " + (names.length > 1 ? names.slice(0, -1).join(", ") + " ni " + names[names.length - 1] : names[0]) : "";
+  }
 
   function save() { U.lsSet("explorer", { ds: st.ds, x: st.x, y: st.y, logX: st.logX, logY: st.logY }); }
   function ds() { return D[st.ds]; }
@@ -167,13 +195,14 @@
     const d = ds();
     const names = d.cols.name || [];
     const nrows = names.length;
-    const q = U.norm(st.q);
+    const q = U.norm(st.q), om = st.omit && d.cols.code ? st.omit : null;
     inFilter = new Uint8Array(nrows);
     rows = [];
     for (let i = 0; i < nrows; i++) {
+      if (om && om.has(String(d.cols.code[i]))) continue;
       if (!q || U.norm(names[i]).includes(q) || (d.cols.code && String(d.cols.code[i]).startsWith(q))) { inFilter[i] = 1; rows.push(i); }
     }
-    if (!st.q) inFilter = null;
+    if (!st.q && !om) inFilter = null;
     el.scroll.scrollTop = 0;
     refresh();
   }
@@ -225,7 +254,7 @@
       if (again) again.focus();
     }));
     const touch = window.matchMedia && window.matchMedia("(hover: none)").matches;
-    el.count.textContent = `${U.fmt(rows.length)} filas` + (st.q ? ` (filtrado: «${st.q}»)` : "") + (touch ? " · toca para volar" : " · pasa el ratón para ver en el mapa, clic para volar");
+    el.count.textContent = `${U.fmt(rows.length)} filas` + (st.q ? ` (filtrado: «${st.q}»)` : "") + (st.omit ? ` (${omitWords()})` : "") + (touch ? " · toca para volar" : " · pasa el ratón para ver en el mapa, clic para volar");
   }
 
   let provCache = null, provCacheDs = null;
@@ -263,13 +292,14 @@
     // same points as the plot: a log axis leaves out values <= 0
     const xs = d.cols[st.x] || [], ys = d.cols[st.y] || [];
     const keep = (v, log) => typeof v === "number" && isFinite(v) && (!log || v > 0);
-    const X = [], Y = [];
-    for (let i = 0; i < xs.length; i++) if (keep(xs[i], st.logX) && keep(ys[i], st.logY)) { X.push(xs[i]); Y.push(ys[i]); }
+    const X = [], Y = [], om = st.omit && d.cols.code ? st.omit : null;
+    for (let i = 0; i < xs.length; i++) if (keep(xs[i], st.logX) && keep(ys[i], st.logY) && !(om && om.has(String(d.cols.code[i])))) { X.push(xs[i]); Y.push(ys[i]); }
     const r = U.spearman(X, Y);
     const fx = d.fields[st.x] || {}, fy = d.fields[st.y] || {};
     const notes = [];
     if (plotInfo.hidden) notes.push(`${U.fmt(plotInfo.hidden)} ocultos (≤ 0) en escala log`);
     if (plotInfo.outside) notes.push(`${U.fmt(plotInfo.outside)} fuera de escala (▸ en el borde)`);
+    if (st.omit) notes.push(U.esc(omitWords()));
     const note = notes.length ? ` <span class="ex-note">· ${notes.join(" · ")}</span>` : "";
     if (r.rho === null) { el.corr.innerHTML = "Sin datos suficientes para correlacionar." + note; return; }
     const a = Math.abs(r.rho);
