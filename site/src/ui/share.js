@@ -416,9 +416,19 @@
       if (viewerReturn && document.contains(viewerReturn)) viewerReturn.focus({ preventScroll: true });
       viewerReturn = null;
     }
+    // Inside the published page a plain download link does nothing: files go through the viewer's own
+    // "downloads" capability (null anywhere else, e.g. a local preview, where the link below still works).
+    let saver = null;
+    try { if (window.claude && window.claude.use) window.claude.use("downloads").then((d) => { saver = d; }, () => {}); } catch (e) { /* no viewer */ }
     function download() {
       const p = postal;
       if (!p) return;
+      if (saver && p.blob) {
+        saver.save({ filename: p.name, data: p.blob }).then(
+          () => say(`Guardada «${p.name}».`),
+          (e) => say(e && e.code === "declined" ? "Descarga cancelada. La postal sigue aquí." : `Aquí no se puede descargar: ${saveIt()}.`));
+        return;
+      }
       let href = p.url, blobUrl = null;
       try { if (p.blob && window.URL && URL.createObjectURL) href = blobUrl = URL.createObjectURL(p.blob); } catch (e) { href = p.url; }
       const a = document.createElement("a");
