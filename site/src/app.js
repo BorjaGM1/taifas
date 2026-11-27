@@ -11,7 +11,8 @@
   const S = { lens: null, lenses: [], scales: {}, inspHex: -1, inspTarget: null, pinned: -1, advisor: null, cityId: null };
   // Shared context handed to every ui/ component factory: state, data, lookups, and (after boot) every component's
   // public functions, so components call each other as A.fn() at call time, whatever order the files load in.
-  // A.userMoved: set on the first pan/zoom/fly; after that, layout changes no longer refit the map.
+  // A.userMoved: set on the first real move (drag, wheel, pinch, keys, zoom buttons, a flight the user asked for); after that,
+  // layout changes no longer refit the map. A plain click and the automatic flight of a sheet opening do not set it.
   const A = { S, userMoved: false };
   let DATA = {}, cols, enums, provNames = {}, ccaaNames = Object.assign({}, CCAA_NAMES), cityById = new Map(), wonderById = new Map();
 
@@ -53,6 +54,11 @@
     Object.assign(A, { DATA, cols, enums, provNames, ccaaNames, cityById, wonderById });
     Object.assign(A, { flyToHex, flyToList, provHexList, highlightMuni, focusHex });
     for (const k in UI) Object.assign(A, UI[k](A));
+    // opening a sheet may fly the map to it (and A.flyTo* would count that as a move): that automatic flight is not the user's
+    ["openCity", "openProvince"].forEach((k) => {
+      const open = A[k];
+      if (typeof open === "function") A[k] = function () { const was = A.userMoved; try { return open.apply(this, arguments); } finally { A.userMoved = was; } };
+    });
 
     const fontsReady = document.fonts && document.fonts.ready ? Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 2500))]) : Promise.resolve();
     A.setupChrome();
@@ -66,7 +72,7 @@
     });
     moveInsetBelow(DATA, insetBelowWanted());
     M.init($("map"), DATA);
-    ["pointerdown", "wheel"].forEach((ev) => $("map").addEventListener(ev, () => { A.userMoved = true; }, { passive: true }));
+    watchUserMoves($("map"));
     M.on("moved", () => { A.userMoved = true; }); // keyboard pan / zoom
     A.setupLenses();
     A.setupYieldBar();
@@ -77,16 +83,39 @@
     A.setupSearch();
     A.setupAbout();
     A.setupExplorer();
+    if (A.setupWelcome) A.setupWelcome();
     setupKeys();
     applyHash();
     setupHashSync();
-    fontsReady.then(() => { A.updateFitRect(); if (!A.userMoved) M.fit(false); M.invalidate(); });
+    fontsReady.then(() => {
+      A.updateFitRect();
+      if (!A.userMoved && !(A.fichaCam && A.fichaCam.held())) M.fit(false);
+      // a link's v= was applied under the fallback font's top bar: centre its point again in the settled free area (if untouched)
+      else if (linkView && sameView(M.view, linkView.at)) M.setView(linkView.x, linkView.y, linkView.px);
+      M.invalidate();
+    });
     loadCanvasFonts();
     setTimeout(() => $("loading").classList.add("done"), 60);
     setTimeout(() => { $("loading").hidden = true; }, 600);
+    // first visit: the welcome «bando» (ui/welcome.js). A shared link that opened a sheet keeps the screen; the bando waits for a later visit
     const firstVisit = U.lsGet("visited", false);
-    if (!firstVisit) { U.lsSet("visited", true); A.toast("Bienvenido al reino. Pulsa «?» para aprender a leer el mapa."); }
+    const busy = !$("cityView").hidden || $("advisorPanel").classList.contains("open") || T.explorer.isOpen() || A.userMoved; // userMoved: a v= view
+    if (!firstVisit && !busy) { U.lsSet("visited", true); if (A.showWelcome) A.showWelcome(); else A.toast("Bienvenido al reino. Pulsa «?» para aprender a leer el mapa."); }
     T.app = { S, DATA, openCity: A.openCity, flyToHex, highlightMuni };
+  }
+
+  /** A.userMoved on the canvas: a drag past the map's own click slop (4 px mouse, 8 px finger), a pinch, the wheel or a double
+   * click / tap (zoom). A plain click or tap is not a move: the link keeps no v= and the map keeps refitting to the panels. */
+  function watchUserMoves(cv) {
+    const down = new Map(); // pointerId -> where it went down
+    const moved = () => { A.userMoved = true; };
+    cv.addEventListener("pointerdown", (e) => { down.set(e.pointerId, { x: e.clientX, y: e.clientY, slop: e.pointerType === "mouse" ? 4 : 8 }); }, { passive: true });
+    cv.addEventListener("pointermove", (e) => {
+      const d = down.get(e.pointerId);
+      if (d && (down.size > 1 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > d.slop)) moved();
+    }, { passive: true });
+    ["pointerup", "pointercancel"].forEach((ev) => cv.addEventListener(ev, (e) => { down.delete(e.pointerId); }, { passive: true }));
+    ["wheel", "dblclick"].forEach((ev) => cv.addEventListener(ev, moved, { passive: true }));
   }
 
   // ---------------------------------------------------------------- keyboard (pan / zoom / R live in map.js; Esc in ui/layout.js)
@@ -98,6 +127,7 @@
     const i = keys.indexOf(S.lens && S.lens.key);
     A.setLens(keys[(i + step + keys.length) % keys.length]);
     A.toast("Lente: " + S.lens.label);
+    if (A.hideWelcome) A.hideWelcome();
   }
   function setupKeys() {
     window.addEventListener("keydown", (e) => {
@@ -113,19 +143,23 @@
   }
 
   // ---------------------------------------------------------------- state in the URL hash: #l=bares&c=28079&a=cunado&e=1&v=x,y,hexPx
+  // p=16: the province sheet (INE code), only when no city is open (c= and p= exclude each other)
   function stateHash() {
     const p = [];
     if (S.lens) p.push("l=" + encodeURIComponent(S.lens.key));
     if (S.cityId) p.push("c=" + encodeURIComponent(S.cityId));
+    else if (S.provId) p.push("p=" + encodeURIComponent(S.provId));
     if (S.advisor && $("advisorPanel").classList.contains("open")) p.push("a=" + encodeURIComponent(S.advisor));
     if (T.explorer && T.explorer.isOpen && T.explorer.isOpen()) p.push("e=1");
     // an untouched map is left out: whoever opens the link gets Spain fitted to their own screen
-    if (A.userMoved) { const v = M.getView(); p.push("v=" + Math.round(v.x) + "," + Math.round(v.y) + "," + v.hexPx.toFixed(2)); }
+    if (A.userMoved) { const v = M.getView(), d = insetLinkShift(v.x, v.y, true); p.push("v=" + Math.round(d.x) + "," + Math.round(d.y) + "," + v.hexPx.toFixed(2)); }
     return p.join("&");
   }
-  let lastHash = null, hashT = 0;
+  let lastHash = null, hashT = 0, linkView = null; // linkView: the v= view applied from a link and the screen view it gave
+  const sameView = (a, b) => Math.abs(a.s / b.s - 1) < 1e-3 && Math.abs(a.ox - b.ox) < 1 && Math.abs(a.oy - b.oy) < 1;
   function writeHash() {
     clearTimeout(hashT);
+    hashT = 0;
     const h = stateHash();
     if (h === lastHash) return;
     lastHash = h;
@@ -141,13 +175,20 @@
       if (h.l && S.lenses.some((l) => l.key === h.l) && (!S.lens || S.lens.key !== h.l)) A.setLens(h.l);
       if (h.e === "1" && !T.explorer.isOpen() && !$("btnExplorer").hidden) $("btnExplorer").click();
       if (h.a && h.a !== S.advisor && DATA.advisors.some((a) => a.key === h.a)) { S.advisor = h.a; A.renderAdvisorBar(); A.renderAdvisor(); A.openSheet("advisorPanel"); }
-      if (h.c && h.c !== S.cityId && cityById.has(h.c)) A.openCity(h.c);
+      const city = !!h.c && cityById.has(h.c);
+      if (city && h.c !== S.cityId) A.openCity(h.c);
+      else if (!city && h.p && h.p !== S.provId && provNames[h.p] && A.openProvince) A.openProvince(h.p);
       const v = (h.v || "").split(",").map(Number);
-      if (v.length === 3 && v.every(isFinite) && v[2] > 0) { A.updateFitRect(); A.userMoved = true; M.setView(v[0], v[1], v[2]); }
+      if (v.length === 3 && v.every(isFinite) && v[2] > 0) {
+        A.updateFitRect(); A.userMoved = true; const d = insetLinkShift(v[0], v[1], false); M.setView(d.x, d.y, v[2]);
+        linkView = { x: d.x, y: d.y, px: v[2], at: { s: M.view.s, ox: M.view.ox, oy: M.view.oy } };
+      }
     } catch (e) { console.warn("[taifas] enlace no válido:", e.message); }
   }
   function setupHashSync() {
-    const queue = () => { clearTimeout(hashT); hashT = setTimeout(writeHash, 300); };
+    // at most 300 ms after the first change: a pending write is not pushed back (the view event fires on every frame,
+    // so re-arming it waited for the end of every flight and highlight pulse)
+    const queue = () => { if (!hashT) hashT = setTimeout(writeHash, 300); };
     M.on("view", queue); // every frame: pans, zooms, flights, lens redraws
     document.addEventListener("click", queue, true); // panels, advisors, city view, explorer
     window.addEventListener("keyup", queue);
@@ -163,7 +204,16 @@
   // is width-limited, so everything is drawn small. There we move the box under Andalucía, over the empty
   // south of the frame, by a whole hex-lattice step so the grid stays aligned. Follows the orientation (resize).
   const insetBelowWanted = () => window.innerWidth < window.innerHeight && window.innerWidth < 700;
-  let insetBelow = false, insetMembers = null;
+  let insetBelow = false, insetMembers = null, insetMove = null; // insetMove: the box's original place and the shift "below" applies
+  /** v= is in the data's own coordinates: a view centred in the moved box (with a margin well short of Melilla) is written at the
+   * box's real place (toData), and a point in the real box is read into the moved one, so a link means the same on every screen */
+  function insetLinkShift(x, y, toData) {
+    const k = insetBelow && insetMove, m = 20000;
+    if (!k) return { x, y };
+    const b = k.box, sx = toData ? k.dx : 0, sy = toData ? k.dy : 0;
+    if (x < b[0] + sx - m || x > b[2] + sx + m || y < b[1] + sy - m || y > b[3] + sy + m) return { x, y };
+    return toData ? { x: x - k.dx, y: y - k.dy } : { x: x + k.dx, y: y + k.dy };
+  }
   /** move the inset (and what is in it) under Andalucía (below=true) or back to its original place; returns the shift applied */
   function moveInsetBelow(D, below) {
     const hx = D.hexes, ins = hx && hx.insets && hx.insets[0];
@@ -171,6 +221,7 @@
     const R = hx.hexR || 5773.5, dq = 77, dr = -34, sg = below ? 1 : -1;
     const dx = sg * R * Math.sqrt(3) * (dq + dr / 2), dy = sg * 1.5 * R * dr;
     const b = ins.box, c = hx.cols, g = D.geo || {};
+    if (below) insetMove = { box: b.slice(), dx, dy };
     if (!insetMembers) {
       // what belongs to the inset is decided once, in the original place (the moved box may overlap other things)
       const inBox = (x, y, m) => x >= b[0] - m && x <= b[2] + m && y >= b[1] - m && y <= b[3] + m;
@@ -197,7 +248,7 @@
     M.relayout(DATA);
     // the user was looking into the box: keep it under their eyes (an untouched map is refitted anyway)
     const b = sh.box;
-    if (!A.userMoved) M.fit(false);
+    if (!A.userMoved && !(A.fichaCam && A.fichaCam.held())) M.fit(false);
     else if (wx >= b[0] && wx <= b[2] && wy >= b[1] && wy <= b[3]) {
       const r = $("map").getBoundingClientRect(); // already the new size (the map's own resize runs after this)
       old.ox = r.width / 2 - (wx + sh.dx) * old.s; old.oy = r.height / 2 + (wy + sh.dy) * old.s;

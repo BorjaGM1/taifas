@@ -79,6 +79,8 @@ window.T = window.T || {};
     puor: ["#7f3b08", "#b35806", "#e08214", "#fdb863", "#f2efe9", "#b2abd2", "#8073ac", "#542788", "#2d004b"],
     spectral: ["#9e0142", "#d53e4f", "#f46d43", "#fdae61", "#fee08b", "#e6f598", "#abdda4", "#66c2a5", "#3288bd", "#5e4fa2"],
   };
+  // palettes with a neutral middle stop
+  const DIV_PAL = new Set(["rdbu", "brbg", "piyg", "puor"]);
   U.CAT = ["#e8a33d", "#4fa3c7", "#d0583f", "#6fb06b", "#a27ad0", "#d9c85b", "#53c2ab", "#dc84a8", "#9aa0a6", "#b98656", "#7d8fe0", "#c0d670"];
   U.PAL = PAL;
 
@@ -142,14 +144,16 @@ window.T = window.T || {};
       return S;
     }
     const stops = U.palette(lens.palette, type);
+    // a diverging palette (neutral middle) on a log scale: the neutral colour must fall on lens.center (default 1)
+    const divLog = type === "log" && DIV_PAL.has((lens.palette || "").toLowerCase().replace(/_r$/, ""));
     // on the dark map the near-black end of a ramp melts into the sea: skip a bit of whichever end is darker
     // (the high end for reversed palettes such as blues_r)
     const lum = (h) => { const [r, g, b] = hex2rgb(h); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-    const lift = type === "div" ? 0 : 0.18;
+    const lift = type === "div" || divLog ? 0 : 0.18;
     const darkHigh = lum(stops[stops.length - 1]) < lum(stops[0]);
     const t0 = darkHigh ? 0 : lift, t1 = darkHigh ? 1 - lift : 1;
     const at = (t) => U.ramp(stops, t0 + (t1 - t0) * t);
-    const BINS = 18;
+    const BINS = divLog ? 19 : 18; // odd: a middle bin centred on lens.center takes the neutral colour itself
     const binColors = [];
     for (let b = 0; b < BINS; b++) binColors.push(at(b / (BINS - 1)));
     S.stops = lift ? [0, 0.25, 0.5, 0.75, 1].map(at) : stops;
@@ -159,6 +163,11 @@ window.T = window.T || {};
       const pos = vals.filter((v) => v > 0).map((v) => Math.log10(v)).sort((a, b) => a - b);
       lo = quantile(pos, 0.02); hi = quantile(pos, 0.98);
       if (!(hi > lo)) { lo = pos[0] || 0; hi = (pos[pos.length - 1] || 1) + 1e-9; }
+      if (divLog) {
+        const c = Math.log10(lens.center > 0 ? lens.center : 1), half = Math.max(Math.abs(lo - c), Math.abs(hi - c)) || 1;
+        lo = c - half; hi = c + half;
+        S.center = Math.pow(10, c);
+      }
       tf = (v) => (v > 0 ? (Math.log10(v) - lo) / (hi - lo) : 0);
       S.domain = [Math.pow(10, lo), Math.pow(10, hi)];
       S.ticks = logTicks(S.domain[0], S.domain[1]).map((v) => ({ v, t: (Math.log10(v) - lo) / (hi - lo) }));

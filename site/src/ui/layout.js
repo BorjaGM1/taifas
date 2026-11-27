@@ -10,6 +10,11 @@
     const shown = (e) => e && !e.hidden && e.offsetHeight > 0;
     function updateFitRect() {
       const W = window.innerWidth, H = window.innerHeight;
+      const ap = $("advisorPanel"), advOpen = ap.classList.contains("open");
+      // desktop: an open advisor takes the right-hand column (the CSS moves the dock and the zoom off it with this class)
+      document.body.classList.toggle("adv-open", advOpen && !U.isMobile());
+      // phone portrait: a sheet down to its title lets the legend and the zoom stand on it (CSS)
+      document.body.classList.toggle("sheet-peek", bottomSheets() && SHEETS.some((id) => levels[id] === "peek" && isOpen($(id))));
       const tb = $("topbar").getBoundingClientRect();
       if (U.isMobile()) {
         let bottom = H - 70, left = 8, right = W - 8;
@@ -31,18 +36,20 @@
         let left = shown(lp) && !lp.classList.contains("collapsed") ? lp.getBoundingClientRect().right + 8 : 16;
         let rightEdge = shown(ins) && !ins.classList.contains("collapsed") ? ins.getBoundingClientRect().left - 8 : W - 16;
         if (shown(cv)) rightEdge = Math.min(rightEdge, cv.getBoundingClientRect().left - 8);
+        if (advOpen && shown(ap)) rightEdge = Math.min(rightEdge, ap.getBoundingClientRect().left - 8);
         let bottom = H - 76;
         if (!$("explorer").hidden) bottom = $("explorer").getBoundingClientRect().top;
-        if ($("advisorPanel").classList.contains("open")) bottom = Math.min(bottom, $("advisorPanel").getBoundingClientRect().top);
         if (shown($("advisorBar"))) bottom = Math.min(bottom, $("advisorBar").getBoundingClientRect().top - 4);
         // the legend stays in the bottom-left corner when Lentes is folded: keep the map (and the Canarias inset) clear of it
         const lgr = shown($("legend")) ? $("legend").getBoundingClientRect() : null;
         if (lgr && lgr.top < bottom) left = Math.max(left, lgr.right + 8);
         const x = left, w = Math.max(200, rightEdge - left);
-        M._fitRect = { x, y: tb.bottom - 10, w, h: Math.max(160, bottom - tb.bottom + 10),
-          sheet: shown(cv) || !$("explorer").hidden || $("advisorPanel").classList.contains("open") };
+        // the top bar is opaque down to its bottom edge: nothing of the map may be fitted under it
+        M._fitRect = { x, y: tb.bottom, w, h: Math.max(160, bottom - tb.bottom),
+          sheet: shown(cv) || !$("explorer").hidden || advOpen };
       }
       fitLensPanel();
+      if (A.placeToast) A.placeToast();
     }
     function fitLensPanel() {
       const lp = $("lensPanel"), lg = $("legend"), ins = $("inspector"), ex = $("explorer");
@@ -65,15 +72,21 @@
       }
       if (quiet) return;
       updateFitRect();
-      if (!A.userMoved) M.fit(true);
+      if (!A.userMoved && !(A.fichaCam && A.fichaCam.held())) M.fit(true);
     }
     function closeSheets(except) {
       ["lensPanel", "inspector", "advisorPanel"].forEach((id) => { if (id !== except) $(id).classList.remove("open"); });
     }
     function openSheet(id) {
+      if (A.hideWelcome) A.hideWelcome(); // the welcome «bando» (ui/welcome.js) gives way to whatever opens over the map
       if (U.isMobile()) { closeSheets(id); if (id !== "cityView") A.closeCity(); }
+      // desktop: the advisor shares the fichas' column, under them; asked for with a ficha open, the ficha gives way to it
+      else if (id === "advisorPanel" && !$("cityView").hidden) A.closeCity();
       $(id).classList.add("open");
       updateFitRect();
+      // desktop: the advisor column narrows the free area; an untouched map is fitted again into what is left,
+      // so a link (#a=...) and a click on the avatar give the same view (while loading, no flight: the boot refits after the fonts)
+      if (id === "advisorPanel" && !U.isMobile() && !A.userMoved && !(A.fichaCam && A.fichaCam.held())) M.fit($("loading").classList.contains("done"));
     }
     function closeSheet(id) {
       if (id === "cityView") return A.closeCity();
@@ -86,14 +99,162 @@
         return;
       }
       $(id).classList.remove("open");
-      if (id === "advisorPanel") { S.advisor = null; A.renderAdvisorBar(); }
+      if (id === "advisorPanel") {
+        S.advisor = null; A.renderAdvisorBar();
+        if (!U.isMobile()) { updateFitRect(); if ((!A.userMoved && !(A.fichaCam && A.fichaCam.held())) || M.sheetFitted()) M.fit(true); return; }
+      }
       if (id === "inspector") { S.pinned = -1; M.setSelected(-1); }
       refitAfterSheet();
     }
     /** a sheet closed: if a resize/rotation refitted the map into the strip the sheet left (and nothing moved it since),
      * fit it again to the space now free */
     function refitAfterSheet() { updateFitRect(); if (M.sheetFitted()) M.fit(true); }
+
+    // ---------------------------------------------------------------- phone bottom sheets: three heights and a real handle
+    // 'peek' (just the header), 'half' (the default: half the screen for a ficha, their own height for the other sheets)
+    // and 'full' (88 %). Portrait only: in landscape the sheets are a side column and the levels do not apply (nor in CSS).
+    const SHEETS = ["lensPanel", "inspector", "advisorPanel", "cityView"], LEVELS = ["peek", "half", "full"];
+    const levels = (S.sheetLevels = S.sheetLevels || {});
+    const bottomSheets = () => U.isMobile() && !window.matchMedia("(max-height: 500px) and (min-aspect-ratio: 1/1)").matches;
+    const isOpen = (el) => (el.id === "cityView" ? !el.hidden : el.classList.contains("open"));
+    /** the sheet's height down to the bottom of its title (the city or province name, or the panel header) */
+    function peekHeight(el) {
+      const head = el.querySelector(".cv-name, .panel-head");
+      // a panel header ends in its own padding (the next line starts right under it); a ficha's name gets 4 px for its descenders
+      const pad = head && head.classList.contains("cv-name") ? 4 : 0;
+      const h = head ? head.getBoundingClientRect().bottom - el.getBoundingClientRect().top + el.scrollTop + pad : 64;
+      return Math.round(Math.max(56, Math.min(h, window.innerHeight * 0.3)));
+    }
+    // set on the body: one sheet at a time is open on a phone, and the legend and the zoom read it too
+    const setPeekH = (el) => document.body.style.setProperty("--peek-h", peekHeight(el) + "px");
+    function setLevel(el, lvl) {
+      levels[el.id] = lvl;
+      if (lvl === "half") delete el.dataset.level; else el.dataset.level = lvl;
+      if (lvl === "peek") { el.scrollTop = 0; setPeekH(el); }
+    }
+    /** A.sheetLevel(id, 'peek' | 'half' | 'full'): set a phone sheet's height and refit; with no level, the current one */
+    function sheetLevel(id, lvl) {
+      const el = $(id);
+      if (!el || SHEETS.indexOf(id) < 0) return null;
+      if (LEVELS.indexOf(lvl) < 0) return levels[id] || "half";
+      setLevel(el, lvl);
+      updateFitRect();
+      return lvl;
+    }
+    function ensureGrip(el) {
+      if (el.firstElementChild && el.firstElementChild.classList.contains("sheet-grip")) return;
+      const g = document.createElement("div");
+      g.className = "sheet-grip";
+      g.setAttribute("aria-hidden", "true");
+      el.insertBefore(g, el.firstChild);
+    }
+    function clearDrag(el) {
+      el.classList.remove("sheet-drag", "sheet-anim");
+      el.style.removeProperty("--sheet-dy");
+      el.style.maxHeight = "";
+    }
+    /** height the sheet would have at level k (-1 = closed), to pick where a long drag ends */
+    function levelHeight(el, k) {
+      const H = window.innerHeight, content = el.scrollHeight;
+      if (k < 0) return 0;
+      if (k === 0) return peekHeight(el);
+      return Math.min(content, H * (k === 2 ? 0.88 : el.id === "cityView" ? 0.5 : 0.72));
+    }
+    let drag = null, animT = 0, closing = false;
+    function gripDown(e) {
+      const el = e.currentTarget, g = e.target.closest && e.target.closest(".sheet-grip");
+      if (!g || g.parentElement !== el || !bottomSheets() || closing || e.button > 0) return;
+      e.preventDefault();
+      if (animT) { clearTimeout(animT); animT = 0; clearDrag(el); }
+      try { g.setPointerCapture(e.pointerId); } catch (err) { /* the pointer is already gone */ }
+      drag = { el, pid: e.pointerId, y0: e.clientY, h0: el.getBoundingClientRect().height, dy: 0, moved: false };
+      el.classList.add("sheet-drag");
+    }
+    function gripMove(e) {
+      const d = drag;
+      if (!d || e.pointerId !== d.pid) return;
+      const dy = e.clientY - d.y0;
+      if (!d.moved && Math.abs(dy) < 6) return;
+      d.moved = true; d.dy = dy;
+      // down: the sheet slides with the finger (transform only); up: it grows with it, up to the full height
+      if (dy >= 0) { d.el.style.maxHeight = ""; d.el.style.setProperty("--sheet-dy", dy + "px"); }
+      else { d.el.style.removeProperty("--sheet-dy"); d.el.style.maxHeight = Math.min(d.h0 - dy, window.innerHeight * 0.88) + "px"; }
+    }
+    function gripUp(e) {
+      const d = drag;
+      if (!d || e.pointerId !== d.pid) return;
+      drag = null;
+      const el = d.el, cur = LEVELS.indexOf(levels[el.id] || "half");
+      el.classList.remove("sheet-drag");
+      let next = cur; // cancelled, or a short drag: back to where it was
+      // a level as tall as the sheet is now would change nothing on screen (a short sheet is as tall at 'half' as at 'full')
+      const same = (k) => k >= 0 && k <= 2 && k !== cur && Math.abs(levelHeight(el, k) - d.h0) < 2;
+      if (e.type !== "pointerup") { /* cancelled */ }
+      else if (!d.moved) { next = cur === 1 ? 2 : 1; if (same(next)) next = 0; } // a tap: half <-> full (peek -> half); no taller: down to peek
+      // from 'peek' the finger has little more than the tab's height left above the screen edge: half of it closes
+      else if (Math.abs(d.dy) > (cur === 0 && d.dy > 0 ? Math.min(80, d.h0 / 2) : 80)) {
+        // one level per drag, or further if the finger went past the next one (released nearer to it)
+        const hv = d.h0 - d.dy, step = d.dy > 0 ? -1 : 1;
+        next = cur + step;
+        for (let k = next + step; k >= -1 && k <= 2; k += step) if (Math.abs(levelHeight(el, k) - hv) < Math.abs(levelHeight(el, next) - hv)) next = k;
+        next = Math.max(-1, Math.min(2, next));
+        while (same(next)) next += step;
+        if (next > 2) next = cur; // nothing taller to grow to
+      }
+      el.classList.add("sheet-anim");
+      void el.offsetHeight; // the transition starts from where the finger left the sheet
+      if (next < 0) {
+        closing = true;
+        el.style.maxHeight = "";
+        el.style.setProperty("--sheet-dy", (el.getBoundingClientRect().height + 16) + "px");
+        animT = setTimeout(() => { animT = 0; closing = false; closeSheet(el.id); clearDrag(el); }, 170);
+        return;
+      }
+      setLevel(el, LEVELS[next]);
+      el.style.removeProperty("--sheet-dy");
+      el.style.maxHeight = "";
+      animT = setTimeout(() => { animT = 0; el.classList.remove("sheet-anim"); refitAfterSheet(); }, 170);
+    }
+    function setupSheets() {
+      // a closed sheet forgets its level (it opens again at 'half'); a ficha re-rendered in #cityView gets its handle back
+      const mo = new MutationObserver((recs) => recs.forEach((r) => {
+        const el = r.target;
+        if (r.type === "childList") {
+          ensureGrip(el);
+          if (levels[el.id] === "peek") { setPeekH(el); updateFitRect(); }
+        } else if (!isOpen(el) && (levels[el.id] || el.dataset.level)) {
+          delete levels[el.id]; delete el.dataset.level;
+          if (drag && drag.el === el) { drag = null; clearDrag(el); } // closed under the finger (Esc, a tap on the map)
+        }
+      }));
+      SHEETS.forEach((id) => {
+        const el = $(id);
+        ensureGrip(el);
+        el.addEventListener("pointerdown", gripDown);
+        el.addEventListener("pointermove", gripMove);
+        ["pointerup", "pointercancel", "lostpointercapture"].forEach((ev) => el.addEventListener(ev, gripUp));
+        mo.observe(el, { childList: id === "cityView", attributes: true, attributeFilter: ["class", "hidden"] });
+      });
+    }
+    /** the motto is "short: long"; below 1180 px the CSS shows only the short part (topbar.js may set it after us) */
+    function splitMotto() {
+      const sub = $("subtitle");
+      const split = () => {
+        if (sub.querySelector(".sub-long")) return;
+        const t = sub.textContent, k = t.indexOf(":");
+        if (k < 1) return;
+        const a = document.createElement("span"), b = document.createElement("span");
+        a.className = "sub-short"; a.textContent = t.slice(0, k);
+        b.className = "sub-long"; b.textContent = t.slice(k);
+        sub.replaceChildren(a, b);
+      };
+      new MutationObserver(split).observe(sub, { childList: true });
+      split();
+    }
+
     function setupChrome() {
+      setupSheets();
+      splitMotto();
       document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => closeSheet(b.dataset.close)));
       ["lensPanel", "inspector"].forEach((id) => $(id).querySelector(".panel-head").addEventListener("click", (e) => {
         if (!e.target.closest("[data-close]") && $(id).classList.contains("collapsed")) setCollapsed(id, false);
@@ -122,6 +283,6 @@
       });
     }
 
-    return { updateFitRect, fitLensPanel, setCollapsed, closeSheets, openSheet, closeSheet, refitAfterSheet, setupChrome };
+    return { updateFitRect, fitLensPanel, setCollapsed, closeSheets, openSheet, closeSheet, refitAfterSheet, setupChrome, sheetLevel };
   };
 })(window.T);

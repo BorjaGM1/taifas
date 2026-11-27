@@ -32,6 +32,7 @@
 
   (T.ui = T.ui || {}).province = function (A) {
     const { S, DATA, cols, ccaaNames } = A;
+    if (S.provId === undefined) S.provId = null; // the open province (R1-fichas-5): the state, not the DOM
     const P = DATA.exP && DATA.exP.cols;
     const idxOf = new Map();
     if (P) P.code.forEach((c, i) => idxOf.set(String(c), i));
@@ -60,17 +61,49 @@
     }
     const pct1 = (v) => (v * 100).toFixed(1).replace(".", ",") + " %";
 
+    // R1-fichas-1: on a phone the tap that opens the sheet also clicks whatever button the sheet put under the finger
+    let openedAt = 0;
+    const ghost = (e) => e.isTrusted && performance.now() - openedAt < 350;
+    const camFly = (fn) => (A.fichaCam ? A.fichaCam.fly(fn) : fn());
+    /** medals (R1-fichas-6): 🏆 only for places 1-3, «farolillo rojo» for the last three; one of each end if there are
+     * both, else up to two of the one there is; with neither, the best place, without a trophy. Always with the figure. */
+    function medalsHTML(val) {
+      const all = [];
+      for (const [f, phrase, dir] of MEMES) {
+        if (!P[f]) continue;
+        const r = rankOf(f, val(f), dir);
+        if (r) all.push({ f, phrase, r });
+      }
+      if (!all.length) return "";
+      const pods = all.filter((m) => m.r.r <= 3).sort((a, b) => a.r.r - b.r.r);
+      const lows = all.filter((m) => m.r.n > 6 && m.r.r >= m.r.n - 2).sort((a, b) => (a.r.n - a.r.r) - (b.r.n - b.r.r));
+      const figure = (m) => ` <span class="muted">(${U.esc(U.fmt(val(m.f), ((DATA.exP.fields || {})[m.f] || {}).unit || ""))})</span>`;
+      const pod = (m) => `<span class="pv-medal">🏆 <b>#${m.r.r}</b> de ${m.r.n} en ${U.esc(m.phrase)}${figure(m)}</span>`;
+      const low = (m) => `<span class="pv-medal">🏮 Farolillo rojo en ${U.esc(m.phrase)}: <b>#${m.r.r}</b> de ${m.r.n}${figure(m)}</span>`;
+      let out;
+      if (pods.length && lows.length) out = pod(pods[0]) + low(lows[0]);
+      else if (pods.length) out = pods.slice(0, 2).map(pod).join("");
+      else if (lows.length) out = lows.slice(0, 2).map(low).join("");
+      else { const m = all.sort((a, b) => a.r.r - b.r.r)[0]; out = `<span class="pv-medal">Su mejor puesto: <b>#${m.r.r}</b> de ${m.r.n} en ${U.esc(m.phrase)}${figure(m)}</span>`; }
+      return `<div class="pv-meme">${out}</div>`;
+    }
+
     function openProvince(code, hex) {
       code = code == null ? null : String(code);
       const k = P ? idxOf.get(code) : undefined;
       if (k == null) return;
       const el = $("cityView");
       // same province already on screen: keep it (and its scroll) as it is
-      if (!el.hidden && el.querySelector(`.pv[data-prov="${code}"]`)) return;
+      if (!el.hidden && S.provId === code) return;
+      const auto = A.fichaCam ? A.fichaCam.open("p", code) : true;
       const val = (f) => (P[f] ? P[f][k] : null);
       const name = P.name[k], ccaa = P.ccaa ? P.ccaa[k] : null;
+      const ccaaName = ccaa ? ccaaNames[ccaa] || ccaa : "";
       const pop = val("pop"), chg = val("popChange"), pr = rankOf("pop", pop, 1);
-      const chgHTML = chg == null ? "" : `<span>${arrowHTML(chg, 0, "vaciada")} ${chg > 0 ? "+" : ""}${U.esc(U.fmt(chg, "%"))} desde 2001</span>`;
+      // variation since 2001: against zero, not against a median (R1-fichas-6)
+      const better = betterOf("vaciada"), chgCls = !chg || !better ? "neu" : (chg > 0) === (better === "up") ? "good" : "bad";
+      const chgT = chg > 0 ? "crece desde 2001" : chg < 0 ? "mengua desde 2001" : "igual que en 2001";
+      const chgHTML = chg == null ? "" : `<span><span class="pv-arrow ${chgCls}" title="${chgT}" aria-label="${chgT}">${chg > 0 ? "▲" : chg < 0 ? "▼" : "＝"}</span> ${chg > 0 ? "+" : ""}${U.esc(U.fmt(chg, "%"))} desde 2001</span>`;
       const inds = INDICATORS.filter(([f]) => P[f]).map(([f, lens, lab, unit]) => {
         const x = val(f), r = rankOf(f, x, 1), s = statOf(f), fd = (DATA.exP.fields || {})[f] || {};
         return `<div class="pv-ind" title="${U.esc((fd.label || lab) + (fd.source ? " · " + fd.source : ""))}"><small>${U.esc(lab)}</small>` +
@@ -83,18 +116,11 @@
       const cities = (DATA.cities || []).filter((c) => String(c.prov) === code).sort((a, b) => (b.pop || 0) - (a.pop || 0)).slice(0, 5);
       const citiesHTML = cities.map((c) => `<button type="button" class="badge" data-pv-city="${U.esc(c.id)}"><span class="bi">🏰</span>` +
         `<span><b>${U.esc(c.name)}</b><small>${U.fmt(c.pop)} habitantes · Ver ciudad →</small></span></button>`).join("");
-      let meme = null;
-      for (const [f, phrase, dir] of MEMES) {
-        if (!P[f]) continue;
-        const r = rankOf(f, val(f), dir);
-        if (r && (!meme || r.r < meme.r.r)) meme = { f, phrase, r };
-      }
-      const memeHTML = meme ? `<div class="pv-meme">🏆 <b>#${meme.r.r}</b> de ${meme.r.n} en ${U.esc(meme.phrase)}` +
-        ` <span class="muted">(${U.esc(U.fmt(val(meme.f), ((DATA.exP.fields || {})[meme.f] || {}).unit || ""))})</span></div>` : "";
+      const memeHTML = medalsHTML(val);
 
       el.innerHTML = `<button class="btn-x cv-x" type="button" data-pv-close aria-label="Cerrar">×</button><div class="pv" data-prov="${U.esc(code)}"><div class="cv-hero">` +
         `<div class="pv-kicker">📜 Ficha de la taifa</div><div class="cv-name">${U.esc(name)}</div>` +
-        (ccaa ? `<div class="cv-epithet">${U.esc(ccaaNames[ccaa] || ccaa)}</div>` : "") +
+        (ccaaName && U.norm(ccaaName) !== U.norm(name) ? `<div class="cv-epithet">${U.esc(ccaaName)}</div>` : "") + // not «La Rioja / La Rioja»
         `<div class="cv-meta"><span><b>${U.fmt(pop)}</b> habitantes</span>${pr ? `<span>#${pr.r} de ${pr.n} en población</span>` : ""}${chgHTML}</div>` +
         memeHTML + `<div class="cv-actions"><button class="btn btn-gold" type="button" data-pv-fly>🗺️ Ver la taifa en el mapa</button></div></div>` +
         (inds ? `<div class="cv-sec"><h3>Indicadores</h3><div class="pv-ind-grid">${inds}</div><div class="note">#1 = el valor más alto de las ${statOf("pop").n} provincias. ▲▼ frente a la mediana de España.</div></div>` : "") +
@@ -102,26 +128,35 @@
         (citiesHTML ? `<div class="cv-sec"><h3>Ciudades principales</h3><div class="badge-row">${citiesHTML}</div></div>` : "") + `</div>`;
       el.hidden = false;
       el.scrollTop = 0;
+      openedAt = performance.now();
       document.body.classList.add("city-open");
       S.cityId = null;
+      S.provId = code;
       if (U.isMobile()) A.closeSheets();
-      el.querySelector("[data-pv-close]").addEventListener("click", () => A.closeCity());
-      el.querySelectorAll("[data-pv-city]").forEach((b) => b.addEventListener("click", () => A.openCity(b.dataset.pvCity)));
+      el.querySelector("[data-pv-close]").addEventListener("click", (e) => { if (!ghost(e)) A.closeCity(); });
+      el.querySelectorAll("[data-pv-city]").forEach((b) => b.addEventListener("click", (e) => { if (!ghost(e)) A.openCity(b.dataset.pvCity); }));
       const provList = A.provHexList(code);
-      el.querySelector("[data-pv-fly]").addEventListener("click", () => {
-        if (U.isMobile()) A.closeCity();
-        M.setHighlight(provList, false);
+      el.querySelector("[data-pv-fly]").addEventListener("click", (e) => {
+        if (ghost(e)) return;
+        if (A.fichaCam) A.fichaCam.forget();
+        // phone portrait: lower the sheet to its tab (the province stays open and in the link); without tabs, as before.
+        // Phone landscape: the sheet is a side column (style.css), as on a desktop
+        if (U.isMobile() && !window.matchMedia("(max-height: 500px) and (min-aspect-ratio: 1/1)").matches) { if (A.sheetLevel) A.sheetLevel("cityView", "peek"); else A.closeCity(true); }
+        M.setHighlight(provList, false, { veil: true });
         A.flyToList(provList);
+        A.userMoved = true;
       });
       A.updateFitRect();
-      if (!U.isMobile()) {
-        M.setHighlight(provList, false);
-        // the sheet now covers the right of the map: pan (same zoom) only if the clicked hex went under it
-        if (hex != null && hex >= 0) {
-          const p = M.screenOf(hex), fr = M._fitRect;
-          if (p.x > fr.x + fr.w - 8) M.flyTo(cols.x[hex], cols.y[hex], null, { x: fr.x + fr.w / 2, y: p.y });
-        }
-      }
+      // the province lit under a veil (R1-fichas-4). Arriving by link, search or on a phone: frame it in the free area;
+      // a desktop click on the map keeps the camera, unless the clicked hex went under the sheet: then pan (same zoom)
+      M.setHighlight(provList, false, { veil: true });
+      if (auto) camFly(() => {
+        if (hex == null || hex < 0 || U.isMobile()) { A.flyToList(provList); return true; }
+        const p = M.screenOf(hex), fr = M._fitRect;
+        if (p.x <= fr.x + fr.w - 8) return false;
+        M.flyTo(cols.x[hex], cols.y[hex], null, { x: fr.x + fr.w / 2, y: p.y });
+        return true;
+      });
     }
 
     return { openProvince };

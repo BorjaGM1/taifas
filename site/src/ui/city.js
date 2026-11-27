@@ -89,10 +89,85 @@
       return `<span class="vs-es ${cls}" title="Media de España ponderada por población (52 provincias): ${U.esc(U.fmt(es, unit))}">${arrow} España ${U.esc(U.fmt(es, unit))}</span>`;
     }
 
+    // ---- cámara de la ficha (R1-fichas-3, también para province.js): la vista de antes de abrir la primera ficha y la
+    // que dejó su movimiento automático; al cerrar, si nadie ha movido el mapa desde entonces, se devuelve.
+    let cam = null; // { view, userMoved, left: vista que dejó la ficha (null mientras vuela), grabbed, t }
+    const snap = () => ({ s: M.view.s, ox: M.view.ox, oy: M.view.oy });
+    const sameView = (a, b) => Math.abs(a.s / b.s - 1) < 1e-3 && Math.abs(a.ox - b.ox) < 1 && Math.abs(a.oy - b.oy) < 1;
+    // the user took the map in mid-flight: a real move as app.js's watchUserMoves counts it (a drag past the click slop,
+    // 4 px mouse / 8 px finger, a pinch, the wheel, a double click, the keys), not the pointerdown of a plain click
+    const grab = () => { if (cam && !cam.left) cam.grabbed = true; };
+    const downs = new Map(), cv = $("map");
+    cv.addEventListener("pointerdown", (e) => { downs.set(e.pointerId, { x: e.clientX, y: e.clientY, slop: e.pointerType === "mouse" ? 4 : 8 }); }, { passive: true });
+    cv.addEventListener("pointermove", (e) => { const d = downs.get(e.pointerId); if (d && (downs.size > 1 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > d.slop)) grab(); }, { passive: true });
+    ["pointerup", "pointercancel"].forEach((ev) => cv.addEventListener(ev, (e) => { downs.delete(e.pointerId); }, { passive: true }));
+    ["wheel", "dblclick"].forEach((ev) => cv.addEventListener(ev, grab, { passive: true }));
+    if (M.on) M.on("moved", grab);
+    const fichaCam = {
+      /** before showing a sheet (key "c" or "p"): remember the view if no sheet is open. false = leave the camera
+       * alone: a link that carries this sheet and its own view (v=) */
+      open(key, id) {
+        const h = location.hash, hidden = $("cityView").hidden;
+        if (new RegExp("[#&]" + key + "=" + id + "(&|$)").test(h) && /[#&]v=/.test(h)) { if (hidden) cam = null; return false; }
+        if (hidden) cam = { view: snap(), userMoved: A.userMoved, left: snap(), grabbed: false };
+        return true;
+      },
+      /** automatic camera move for the sheet: fn() moves it and returns false if it did not. It does not count as
+       * the user moving the map. On a phone whose sheet leaves almost no map above it, nothing moves. */
+      fly(fn) {
+        const fr = M._fitRect, el = $("cityView");
+        if (U.isMobile() && fr && window.innerWidth <= window.innerHeight && el.getBoundingClientRect().top - fr.y < 150) return false;
+        const um = A.userMoved, moved = fn() !== false;
+        A.userMoved = um;
+        if (moved && cam) {
+          const c = cam;
+          c.left = null; c.grabbed = false;
+          clearTimeout(c.t); c.t = setTimeout(() => { if (cam === c) c.left = snap(); }, 1000);
+        }
+        return moved;
+      },
+      /** the user asked the sheet for a camera move: closing will not undo it */
+      forget() { cam = null; },
+      /** the open sheet moved the camera by itself (A.userMoved stays false): a layout refit would throw that away */
+      held() { return !!cam && !$("cityView").hidden && !sameView(M.view, cam.view); },
+    };
+    M.holdFit = () => fichaCam.held(); // for map.js's own resize refit, which cannot see A (peticiones.md, 1)
+    function returnView(c) {
+      if (c.grabbed || (c.left && !sameView(M.view, c.left))) return; // moved since: leave the map where the user put it
+      if (c.left && sameView(M.view, c.view)) return; // the sheet did not move it either
+      Promise.resolve().then(() => {
+        if (!$("cityView").hidden) return;
+        // on a phone, a sheet (inspector, lenses, advisor) or the explorer taking the sheet's place is a switch: keep the
+        // view, now as the user's (the link carries v= and the panels' refits leave it alone)
+        if (U.isMobile() && (["inspector", "lensPanel", "advisorPanel"].some((id) => $(id).classList.contains("open")) || !$("explorer").hidden)) { if (!sameView(M.view, c.view)) A.userMoved = true; return; }
+        if (!c.userMoved) { A.userMoved = false; A.updateFitRect(); M.fit(true); }
+        else { const s = c.view.s; M.flyTo(-c.view.ox / s, c.view.oy / s, s * M.data().R, { x: 0, y: 0 }); }
+      });
+    }
+    /** pan (same zoom) only if hex i is outside the free area; returns whether the camera moved */
+    function panIntoView(i) {
+      const p = M.screenOf(i), fr = M._fitRect;
+      const inX = p.x >= fr.x + 8 && p.x <= fr.x + fr.w - 8, inY = p.y >= fr.y + 8 && p.y <= fr.y + fr.h - 8;
+      if (inX && inY) return false;
+      M.flyTo(A.cols.x[i], A.cols.y[i], null, { x: inX ? p.x : fr.x + fr.w / 2, y: inY ? p.y : fr.y + fr.h / 2 });
+      return true;
+    }
+    const muniList = (c) => { const l = M.data().muniHexes.get(c.id); return l && l.length ? l : c.hex != null && c.hex >= 0 ? [c.hex] : []; };
+    function flyToCity(c, list, px) { if (list.length > 3) A.flyToList(list, px); else A.flyToHex(c.hex, px); }
+    // R1-fichas-1: on a phone the tap that opens the sheet also clicks whatever button the sheet put under the finger
+    let openedAt = 0, flown = false;
+    const ghost = (e) => e.isTrusted && performance.now() - openedAt < 350;
+    // the ficha is a bottom sheet with levels (phone portrait), not a side column (desktop, phone landscape: style.css)
+    const bottomSheet = () => U.isMobile() && !window.matchMedia("(max-height: 500px) and (min-aspect-ratio: 1/1)").matches;
+    const flyLabel = (b) => { b.textContent = flown && !bottomSheet() ? "⌂ Ver toda España" : "🗺️ Volar en el mapa"; };
+    window.addEventListener("resize", () => { const b = $("cityView").querySelector("[data-cv-fly]"); if (b) flyLabel(b); }); // a turned phone
+
     function openCity(id) {
       const c = cityById.get(id);
       if (!c) return;
+      const auto = fichaCam.open("c", id);
       S.cityId = id;
+      S.provId = null;
       const el = $("cityView");
       const caps = { estado: "👑 Capital del Estado", ccaa: "★ Capital autonómica", prov: "◆ Capital de provincia" };
       const y = c.yields || {};
@@ -133,19 +208,48 @@
         (fun ? `<div class="cv-sec"><h3>Curiosidades</h3><ul class="fun-list">${fun}</ul></div>` : "");
       el.hidden = false;
       el.scrollTop = 0;
+      openedAt = performance.now();
       document.body.classList.add("city-open");
       if (U.isMobile()) A.closeSheets();
-      el.querySelector("[data-cv-close]").addEventListener("click", closeCity);
-      el.querySelector("[data-cv-fly]").addEventListener("click", () => {
-        if (U.isMobile()) closeCity();
-        A.highlightMuni(c.id, c.hex);
-        A.flyToHex(c.hex, 24);
+      el.querySelector("[data-cv-close]").addEventListener("click", (e) => { if (!ghost(e)) closeCity(); });
+      const flyBtn = el.querySelector("[data-cv-fly]");
+      flyBtn.addEventListener("click", (e) => {
+        if (ghost(e)) return;
+        fichaCam.forget();
+        if (bottomSheet()) { if (A.sheetLevel) A.sheetLevel("cityView", "peek"); else closeCity(true); }
+        else if (flown) { flown = false; flyLabel(flyBtn); A.updateFitRect(); M.fit(true); return; } // «Ver toda España»
+        const list = muniList(c);
+        M.setHighlight(list, true, { veil: true });
+        flyToCity(c, list, 24);
+        A.userMoved = true;
+        flown = true;
+        flyLabel(flyBtn);
       });
       A.updateFitRect();
-      if (!U.isMobile()) { A.highlightMuni(c.id, c.hex); A.flyToHex(c.hex, M.hexPx()); /* pan (same zoom) so the city is not under the panel */ }
+      // the municipality lit under a veil; far away (radius < 14 px), fly to its hexes in the free area; close, pan only
+      // if it went under the sheet
+      const list = muniList(c);
+      M.setHighlight(list, true, { veil: true });
+      flown = false;
+      if (auto && list.length) fichaCam.fly(() => {
+        if (M.hexPx() >= 14) return panIntoView(c.hex);
+        flyToCity(c, list, 22);
+        flown = true;
+      });
+      flyLabel(flyBtn);
     }
-    function closeCity() { $("cityView").hidden = true; S.cityId = null; document.body.classList.remove("city-open"); A.refitAfterSheet(); }
+    /** close the sheet (city or province) and leave the map clean: no highlight, no pinned hex, and the view from before
+     * the sheet if nobody moved the map since. keep = true: only hide it (the sheet's own «fly» buttons on a phone) */
+    function closeCity(keep) {
+      const el = $("cityView"), was = !el.hidden, c = cam;
+      cam = null;
+      el.hidden = true; S.cityId = null; S.provId = null; document.body.classList.remove("city-open"); A.refitAfterSheet();
+      if (!was || keep === true) return;
+      M.clearHighlight();
+      if (S.pinned >= 0 && A.unpin) A.unpin(true);
+      if (c) returnView(c);
+    }
 
-    return { openCity, closeCity };
+    return { openCity, closeCity, fichaCam };
   };
 })(window.T);

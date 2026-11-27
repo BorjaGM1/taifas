@@ -142,7 +142,7 @@
         if (b === lastB) return;
         lastB = b;
         A.updateFitRect();
-        if (!A.userMoved) M.fit(false);
+        if (!A.userMoved && !(A.fichaCam && A.fichaCam.held())) M.fit(false);
       };
       apply();
       if (window.ResizeObserver) new ResizeObserver(apply).observe(tb);

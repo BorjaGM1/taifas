@@ -1,14 +1,25 @@
-/* TAIFAS — UI: search box (municipalities and cities, with common exonyms; picking one pins and flies to it). */
+/* TAIFAS — UI: search box (municipalities, cities, provinces and communities, with common exonyms). Picking a town pins and
+ * flies to it; a city or a province opens its sheet; a community is highlighted and framed. */
 "use strict";
 (function (T) {
   const U = T.U, M = T.map;
   const $ = (id) => document.getElementById(id);
+  // exonyms still typed for provinces and communities (as shown when only they match); bilingual names like "Araba/Álava"
+  // already match both halves
+  const PROV_ALIASES = { "48": ["Vizcaya"], "20": ["Guipúzcoa"], "01": ["Álava"], "15": ["La Coruña"], "17": ["Gerona"], "25": ["Lérida"],
+    "32": ["Orense"], "07": ["Baleares", "Islas Baleares"], "12": ["Castellón"], "03": ["Alicante"], "46": ["Valencia"] };
+  const CCAA_ALIASES = { "04": ["Baleares", "Islas Baleares"], "05": ["Islas Canarias"], "10": ["Comunidad Valenciana"] };
   (T.ui = T.ui || {}).search = function (A) {
-    const { DATA, cols, provNames } = A;
+    const { DATA, cols, provNames, ccaaNames, cityById } = A;
+    let ccaaHexes = null;
+    function ccaaHexList(c) {
+      if (!ccaaHexes) { ccaaHexes = new Map(); (cols.ccaa || []).forEach((k, i) => { if (!ccaaHexes.has(k)) ccaaHexes.set(k, []); ccaaHexes.get(k).push(i); }); }
+      return ccaaHexes.get(c) || [];
+    }
 
     function setupSearch() {
       const idx = new Map(); // code -> entry
-      DATA.cities.forEach((c) => idx.set(c.id, { code: c.id, name: c.name, hex: c.hex, prov: c.prov, city: true, pop: c.pop, n: U.norm(c.name) }));
+      DATA.cities.forEach((c) => idx.set(c.id, { code: c.id, name: c.name, hex: c.hex, prov: c.prov, city: true, cap: !!c.capital, pop: c.pop, n: U.norm(c.name) }));
       const ex = DATA.exM && DATA.exM.cols;
       if (ex && ex.code) ex.code.forEach((code, i) => {
         if (idx.has(code)) return;
@@ -27,32 +38,68 @@
         "bilbo": "48020", "palma de mallorca": "07040" };
       Object.entries(ALIASES).forEach(([a, code]) => { const e = idx.get(code); if (e) (e.a = e.a || []).push(a); });
       const all = Array.from(idx.values());
+      // the 52 provinces (taifas) and 19 communities: their own entries (codes overlap), ranked before same-named towns
+      const area = (kind, code, name, al) => ({ kind, code, name, n: U.norm(name), a: al && al.map(U.norm), al });
+      Object.keys(provNames).forEach((code) => all.push(area("prov", code, provNames[code], PROV_ALIASES[code])));
+      Object.keys(ccaaNames).forEach((code) => all.push(area("ccaa", code, ccaaNames[code], CCAA_ALIASES[code])));
+      // capitals and a city whose whole name (or alias) is what was typed come first (a taifa never goes ahead of its own
+      // capital while its name is being typed); then taifas, communities, other cities, towns
+      const order = (e, q) => (e.city && (e.cap || e.n === q || (e.a && e.a.includes(q))) ? 0 : e.kind === "prov" ? 1 : e.kind === "ccaa" ? 2 : e.city ? 3 : 4);
+      const sub = (r) => (r.kind === "prov" ? "📜 Taifa" : r.kind === "ccaa" ? "Comunidad" : provNames[r.prov] || r.prov || "");
       const input = $("search"), list = $("searchResults");
-      let res = [], sel = 0, lastQ = "";
+      // a short placeholder that fits a phone's top bar; «/» badge and the keyboard's search key
+      const placeholder = () => { input.placeholder = U.isMobile() ? "Buscar…" : "Buscar municipio o taifa…"; };
+      placeholder();
+      window.addEventListener("resize", placeholder);
+      input.setAttribute("enterkeyhint", "search");
+      input.setAttribute("aria-label", "Buscar municipio, ciudad, taifa o comunidad");
+      input.insertAdjacentHTML("afterend", '<kbd class="search-key" aria-hidden="true" title="Pulsa / para buscar">/</kbd>');
+      let res = [], via = [], sel = 0, lastQ = ""; // via[k]: the exonym that matched when the name itself does not
       const render = () => {
         if (!res.length) {
           if (lastQ.length >= 2) { list.innerHTML = `<li class="empty" aria-disabled="true">Sin resultados para «${U.esc(input.value.trim())}»</li>`; list.hidden = false; }
           else list.hidden = true;
           return;
         }
-        list.innerHTML = res.map((r, k) => `<li role="option" class="${k === sel ? "on" : ""}" data-k="${k}"><span>${r.city ? "🏰 " : ""}${U.esc(r.name)}</span><span class="sub">${U.esc(provNames[r.prov] || r.prov || "")}</span></li>`).join("");
+        list.innerHTML = res.map((r, k) => `<li role="option" class="${k === sel ? "on" : ""}" data-k="${k}"><span>${r.city ? "🏰 " : ""}${U.esc(r.name)}${via[k] ? ` (${U.esc(via[k])})` : ""}</span><span class="sub">${U.esc(sub(r))}</span></li>`).join("");
         list.hidden = false;
+      };
+      /** a province opens its sheet (which lights it); a community has no sheet: any open one closes and the community is
+       * highlighted. Both are framed */
+      const goArea = (r) => {
+        const hexes = r.kind === "prov" ? A.provHexList(r.code) : ccaaHexList(r.code);
+        if (!hexes.length) return;
+        if (r.kind === "prov" && A.openProvince) A.openProvince(r.code); // the sheet lights its province itself
+        else {
+          if (U.isMobile()) A.closeSheets();
+          // the user asked for this camera move: closing the open sheet must not fly back to the view from before it
+          if (!$("cityView").hidden) { if (A.fichaCam) A.fichaCam.forget(); A.closeCity(); }
+          M.setHighlight(hexes, true, { veil: true });
+        }
+        A.flyToList(hexes);
+        if (A.fichaCam) A.fichaCam.forget(); // asked-for flight: closing the province sheet keeps it
       };
       const go = (r) => {
         if (!r) return;
         list.hidden = true;
         input.value = r.name;
         input.blur();
+        if (A.hideWelcome) A.hideWelcome(); // the visitor has started on their own: the welcome bando goes
+        if (r.kind) { goArea(r); return; }
         const d = M.data();
         let hex = r.hex;
         if ((hex == null || hex < 0) && d.muniHexes.get(r.code)) hex = d.muniHexes.get(r.code)[0];
         if (hex == null || hex < 0) { A.toast("Ese municipio no tiene hexágono propio (es muy pequeño)."); return; }
-        const target = { code: r.code, name: r.name };
+        const target = { code: r.code, name: r.name }, city = r.city && cityById.has(r.code);
+        // a town takes the place of an open sheet (it would hide the inspector); the search flies on, so no flight back
+        if (!city && !$("cityView").hidden) { if (A.fichaCam) A.fichaCam.forget(); A.closeCity(); }
         const listH = A.highlightMuni(r.code, hex);
-        // inspector first (desktop pin / mobile sheet), then fly into the area it leaves free
-        if (!U.isMobile()) A.pin(hex, target);
+        // a city opens its sheet; a town: inspector first (desktop pin / mobile sheet). Then fly into the area left free
+        if (city) A.openCity(r.code);
+        else if (!U.isMobile()) { if ($("advisorPanel").classList.contains("open")) A.closeSheet("advisorPanel"); A.pin(hex, target); }
         else { M.setSelected(hex); A.renderInspector(hex, target); A.openSheet("inspector"); }
         if (listH.length > 3) A.flyToList(listH, 22); else A.flyToHex(hex, 22);
+        if (A.fichaCam) A.fichaCam.forget(); // asked-for flight: closing the city sheet keeps it
       };
       // 0 = the name (or a word of it) starts with q, 1 = q inside a word, -1 = no match
       const kindOf = (s, q) => (s.startsWith(q) || s.includes(" " + q) ? 0 : q.length >= 3 && s.includes(q) ? 1 : -1);
@@ -63,12 +110,14 @@
         if (q.length < 2) { res = []; render(); return; }
         const hits = [];
         for (const e of all) {
-          let k = kindOf(e.n, q);
-          if (e.a) for (const a of e.a) { const ka = kindOf(a, q); if (ka >= 0 && (k < 0 || ka < k)) k = ka; }
-          if (k >= 0) hits.push([k, e]);
+          const kn = kindOf(e.n, q);
+          let k = kn, ex = null;
+          if (e.a) e.a.forEach((a, j) => { const ka = kindOf(a, q); if (ka >= 0 && (k < 0 || ka < k)) { k = ka; if (kn < 0 && e.al) ex = e.al[j]; } });
+          if (k >= 0) hits.push([k, e, ex]);
         }
-        hits.sort((A, B) => A[0] - B[0] || (B[1].city ? 1 : 0) - (A[1].city ? 1 : 0) || (B[1].pop || 0) - (A[1].pop || 0));
+        hits.sort((A, B) => A[0] - B[0] || order(A[1], q) - order(B[1], q) || (B[1].pop || 0) - (A[1].pop || 0));
         res = hits.slice(0, 9).map((h) => h[1]);
+        via = hits.slice(0, 9).map((h) => h[2]);
         render();
       });
       input.addEventListener("keydown", (e) => {

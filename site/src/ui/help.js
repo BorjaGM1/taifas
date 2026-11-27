@@ -58,7 +58,7 @@
     }
     const kbd = (keys) => keys.map((k) => `<kbd>${U.esc(k)}</kbd>`).join(" ");
     const SHORTCUTS = [
-      [["W", "A", "S", "D"], "o las flechas: mover el mapa"], [["+", "−"], "acercar / alejar"],
+      [["W", "A", "S", "D"], "o las flechas: mover el mapa"], [["+", "−"], "acercar / alejar"], [["0"], "volver a ver toda España (también Inicio, como ⌂)"],
       [["L"], "siguiente lente"], [["⇧", "L"], "lente anterior"], [["R"], "mostrar / ocultar recursos"],
       [["/"], "buscar municipio (también ⌘K o Ctrl+K)"], [["?"], "esta chuleta"], [["Esc"], "cerrar lo de encima, capa a capa"],
     ];

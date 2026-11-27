@@ -19,22 +19,56 @@
       const groups = [["base", "Base"], ["serio", "En serio"], ["meme", "Medio en broma"]];
       const known = new Set(groups.map((g) => g[0]));
       lenses.forEach((l) => { if (!known.has(l.group)) { groups.push([l.group, l.group]); known.add(l.group); } });
+      // two tabs, one group of lenses each («En serio» takes Terreno and any other group); with tabs the group
+      // headings stay in the DOM but hidden, and the hidden tab's buttons stay too (the L key walks all of them)
+      const count = (t) => lenses.filter((l) => tabOf(l) === t).length;
+      tabbed = count("serio") > 0 && count("meme") > 0;
       let html = "";
-      groups.forEach(([g, label]) => {
-        const ls = lenses.filter((l) => l.group === g);
-        if (!ls.length) return;
-        html += `<div class="lens-group">${U.esc(label)}</div>`;
-        ls.forEach((l) => {
-          html += `<button type="button" class="lens-item" data-k="${U.esc(l.key)}" title="${U.esc(l.desc || "")}"><span class="lens-swatch" style="background:${swatchCSS(l)}"></span><span>${U.esc(l.label)}</span></button>`;
+      TABS.forEach(([t]) => {
+        if (tabbed) html += `<div class="lens-pane" id="lensPane-${t}" data-tab="${t}" role="tabpanel" aria-labelledby="lensTab-${t}">`;
+        groups.forEach(([g, label]) => {
+          const ls = lenses.filter((l) => l.group === g);
+          if (!ls.length || (tabbed && tabOf(ls[0]) !== t) || (!tabbed && t !== TABS[0][0])) return;
+          html += `<div class="lens-group"${tabbed ? " hidden" : ""}>${U.esc(label)}</div>`;
+          ls.forEach((l) => {
+            html += `<button type="button" class="lens-item" data-k="${U.esc(l.key)}" title="${U.esc(l.desc || "")}"><span class="lens-swatch" style="background:${swatchCSS(l)}"></span><span>${U.esc(l.label)}</span></button>`;
+          });
         });
+        if (tabbed) html += "</div>";
       });
       $("lensList").innerHTML = html;
+      if (tabbed) {
+        const tabs = document.createElement("div");
+        tabs.className = "lens-tabs";
+        tabs.id = "lensTabs";
+        tabs.setAttribute("role", "tablist");
+        tabs.setAttribute("aria-label", "Grupos de lentes");
+        tabs.innerHTML = TABS.map(([t, label]) => `<button type="button" class="lens-tab" role="tab" id="lensTab-${t}" data-tab="${t}" aria-controls="lensPane-${t}">${label} · <b>${count(t)}</b></button>`).join("");
+        $("lensList").before(tabs);
+        tabs.addEventListener("click", (e) => {
+          const b = e.target.closest(".lens-tab");
+          if (b) showTab(b.dataset.tab, true);
+        });
+        // keyboard: ← / → (and Inicio / Fin) move between the two tabs, as in any tab list (only the chosen one is in the Tab order)
+        tabs.addEventListener("keydown", (e) => {
+          const i = TABS.findIndex(([t]) => t === S.lensTab), n = TABS.length;
+          const j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: n - 1 }[e.key];
+          if (j === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
+          e.preventDefault(); // the map pans with the arrows and «Inicio» refits it
+          const t = TABS[(j + n) % n][0];
+          showTab(t, true);
+          $("lensTab-" + t).focus();
+        });
+      }
       $("lensList").addEventListener("click", (e) => {
         const b = e.target.closest(".lens-item");
         if (!b) return;
         setLens(b.dataset.k);
         if (U.isMobile()) A.closeSheet("lensPanel");
       });
+      // a fade at the foot while more lenses wait below
+      $("lensList").addEventListener("scroll", updateFade, { passive: true });
+      if (window.ResizeObserver) new ResizeObserver(updateFade).observe($("lensList"));
       const saved = U.lsGet("lens", null);
       setLens(lenses.some((l) => l.key === saved) ? saved : (lenses.find((l) => l.group === "base") || lenses[0]).key);
     }
@@ -48,14 +82,47 @@
       if (!S.scales[l.key]) S.scales[l.key] = U.buildScale(l, cols[l.field], enums);
       return S.scales[l.key];
     }
+    // ---------------------------------------------------------------- tabs
+    const TABS = [["serio", "En serio"], ["meme", "Medio en broma"]];
+    const tabOf = (l) => (l && l.group === "meme" ? "meme" : "serio");
+    let tabbed = false;
+    /** show one tab's lenses (S.lensTab); `fromUser`: a tab click starts at the top of its list */
+    function showTab(t, fromUser) {
+      if (!tabbed) return;
+      const changed = S.lensTab !== t;
+      S.lensTab = t;
+      document.querySelectorAll("#lensTabs .lens-tab").forEach((b) => {
+        const on = b.dataset.tab === t;
+        b.setAttribute("aria-selected", String(on));
+        b.tabIndex = on ? 0 : -1;
+      });
+      document.querySelectorAll("#lensList .lens-pane").forEach((p) => { p.hidden = p.dataset.tab !== t; });
+      if (changed && fromUser) $("lensList").scrollTop = 0;
+      updateFade();
+    }
+    function updateFade() {
+      const el = $("lensList");
+      el.classList.toggle("ov-b", el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+    }
+    /** keep the active lens in sight inside the list (the L key and the legend arrows can land below the fold) */
+    function revealActive() {
+      const el = $("lensList"), b = el.querySelector(".lens-item.on");
+      if (!b || !b.offsetParent || !el.clientHeight) return;
+      const r = el.getBoundingClientRect(), br = b.getBoundingClientRect();
+      if (br.top < r.top) el.scrollTop -= r.top - br.top + 4;
+      else if (br.bottom > r.bottom) el.scrollTop += br.bottom - r.bottom + 4;
+    }
+
     function setLens(key) {
       const l = S.lenses.find((x) => x.key === key) || S.lenses[0];
       S.lens = l;
       U.lsSet("lens", l.key);
       document.querySelectorAll(".lens-item").forEach((b) => b.classList.toggle("on", b.dataset.k === l.key));
+      showTab(tabOf(l));
       const sc = scaleFor(l);
       M.setLens(sc ? l : null, sc, sc ? cols[l.field] : null);
       A.renderLegend();
+      revealActive(); // after the legend: its new height sets the list's
       if (S.inspHex >= 0) A.renderInspector(S.inspHex, S.inspTarget);
     }
 

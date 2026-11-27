@@ -13,7 +13,7 @@
   --gold-hi: #f1d595;
   --text: #ece2cc;
   --muted: #a39a86;
-  --dim: #6f6a5f;
+  --dim: #948c7a; /* 4,7:1 or more on every panel background */
   --accent: #6fc1c9;
   --danger: #d9705a;
   --good: #8fc27a;
@@ -35,7 +35,9 @@
 :root[data-theme="light"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: var(--sea-deep); color: var(--text); }
-body { font-family: var(--body); font-size: 15px; line-height: 1.35; -webkit-font-smoothing: antialiased; overscroll-behavior: none; }
+body { font-family: var(--body); font-size: 15px; line-height: 1.35; -webkit-font-smoothing: antialiased; overscroll-behavior: none;
+  /* Alegreya Sans defaults to old-style figures: digits on the line and all the same width, everywhere */
+  font-variant-numeric: lining-nums tabular-nums; }
 #app { position: fixed; inset: 0; overflow: hidden; background: var(--sea-deep); }
 button, input, select { font: inherit; color: inherit; }
 h1, h2, h3 { margin: 0; font-weight: normal; }
@@ -69,15 +71,17 @@ h1, h2, h3 { margin: 0; font-weight: normal; }
   position: absolute; top: 0; left: 0; right: 0; z-index: 20;
   padding: calc(8px + var(--safe-t)) var(--safe-r) 8px var(--safe-l);
   display: grid; grid-template-columns: auto auto 1fr auto; grid-template-rows: auto auto; align-items: center; column-gap: 18px; row-gap: 6px;
-  background: linear-gradient(180deg, rgba(8, 13, 20, 0.97) 0%, rgba(10, 16, 25, 0.92) 70%, rgba(10, 16, 25, 0.0) 100%);
-  pointer-events: none;
+  /* opaque down to the bottom of the second row: no map label shows through it */
+  background: linear-gradient(180deg, #080d14 0%, #0a1019 100%); border-bottom: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  /* and takes the pointer too: the map hidden under it gets no hover or click through its gaps */
 }
 #topbar > * { pointer-events: auto; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--gold); grid-row: 1; min-width: 0; }
 .brand-text { min-width: 0; }
 .brand h1 { font-family: var(--display); font-size: 34px; letter-spacing: 0.12em; color: var(--gold-hi); line-height: 0.95;
   text-shadow: 0 2px 0 #000, 0 0 18px rgba(216, 178, 106, 0.25); }
-.subtitle { font-family: var(--display-i); font-style: italic; color: var(--muted); font-size: 14px; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the whole motto, on one or two lines (ui/layout.js splits it at the colon: .sub-short / .sub-long) */
+.subtitle { font-family: var(--display-i); font-style: italic; color: var(--muted); font-size: 14px; line-height: 1.2; max-width: 460px; text-wrap: balance; }
 .turn { display: flex; align-items: center; gap: 10px; grid-row: 1; }
 .turn-label { font-family: var(--sc); font-weight: 700; color: var(--gold); letter-spacing: 0.04em; font-size: 14px; white-space: nowrap; }
 .search-wrap { position: relative; grid-row: 1; justify-self: end; width: min(320px, 100%); }
@@ -97,7 +101,7 @@ h1, h2, h3 { margin: 0; font-weight: normal; }
 .top-actions { display: flex; gap: 8px; grid-row: 1; }
 .yield-bar { grid-column: 1 / -1; grid-row: 2; display: flex; gap: 6px; flex-wrap: wrap; }
 .yield-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 6px; border-radius: 999px;
-  background: rgba(20, 28, 40, 0.85); border: 1px solid rgba(216, 178, 106, 0.18); font-variant-numeric: tabular-nums; font-size: 13.5px; white-space: nowrap; }
+  background: rgba(20, 28, 40, 0.85); border: 1px solid rgba(216, 178, 106, 0.18); font-size: 13.5px; white-space: nowrap; }
 .yield-chip b { font-weight: 700; color: var(--text); order: 2; }
 /* yield label first and readable, so a chip reads "Comida: Valladolid", not a list of provinces */
 .yield-chip .yl { color: var(--gold); font-size: inherit; order: 1; }
@@ -113,6 +117,8 @@ h1, h2, h3 { margin: 0; font-weight: normal; }
 .panel::before { content: ""; position: absolute; inset: 3px; border: 1px solid rgba(216, 178, 106, 0.08); border-radius: calc(var(--radius) - 3px); pointer-events: none; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 6px 14px; }
 .panel-head h2 { font-family: var(--display); font-size: 21px; color: var(--gold-hi); line-height: 1.1; }
+/* the phone sheets' drag handle (added by ui/layout.js); shown only by the mobile rules below */
+.sheet-grip { display: none; }
 
 #lensPanel { left: var(--safe-l); top: var(--panel-top); width: 250px; max-height: calc(100vh - var(--top-h) - 260px - var(--safe-t)); display: flex; flex-direction: column; }
 .lens-list { overflow: auto; padding: 0 8px 10px; scrollbar-width: thin; }
@@ -127,10 +133,10 @@ h1, h2, h3 { margin: 0; font-weight: normal; }
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; box-shadow: var(--shadow); font-size: 13px; }
 .legend h3 { font-family: var(--display); font-size: 17px; color: var(--gold-hi); }
 .legend .desc { color: var(--muted); margin: 4px 0 8px; font-size: 13px; }
-.legend .src { color: var(--dim); font-size: 12px; margin-top: 6px; }
+.legend .src { color: var(--muted); font-size: 12px; margin-top: 6px; }
 .legend .src::before { content: "Fuente: "; }
 .legend-bar { height: 12px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, 0.5); }
-.legend-ticks { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; color: var(--text); font-size: 12px; margin-top: 3px; }
+.legend-ticks { display: flex; justify-content: space-between; color: var(--text); font-size: 12px; margin-top: 3px; }
 .legend-cats { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; }
 .legend-cats span { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .legend-cats i { width: 11px; height: 11px; border-radius: 2px; flex: none; border: 1px solid rgba(0, 0, 0, 0.5); }
@@ -159,15 +165,15 @@ h1, h2, h3 { margin: 0; font-weight: normal; }
 .insp-sub { color: var(--muted); font-size: 13.5px; margin-top: -2px; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 10px 0; font-size: 14px; }
 .kv dt { color: var(--muted); }
-.kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.kv dd { margin: 0; text-align: right; }
 .yield-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 10px 0; }
 .yield-cell { background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(216, 178, 106, 0.12); border-radius: 7px; padding: 4px 2px; text-align: center; }
 .yield-cell .yi { display: block; font-size: 16px; }
-.yield-cell b { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
+.yield-cell b { display: block; font-size: 16px; }
 .yield-cell small { display: block; color: var(--muted); font-size: 10.5px; line-height: 1.1; }
 .lens-val { margin: 10px 0; padding: 8px 10px; border-radius: 8px; background: rgba(216, 178, 106, 0.08); border: 1px solid var(--line); }
 .lens-val .lv-label { color: var(--muted); font-size: 12.5px; }
-.lens-val .lv-num { font-size: 20px; font-weight: 700; color: var(--gold-hi); font-variant-numeric: tabular-nums; }
+.lens-val .lv-num { font-size: 20px; font-weight: 700; color: var(--gold-hi); }
 .badge-row { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .badge { display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); text-align: left; cursor: pointer; width: 100%; }
 .badge:hover { border-color: var(--line-strong); }
@@ -175,9 +181,9 @@ h1, h2, h3 { margin: 0; font-weight: normal; }
 .badge small { color: var(--muted); display: block; font-size: 12px; }
 
 /* ---------------------------------------------------------------- advisors */
-/* --dock-r: space reserved on the right of the dock (zoom column; plus the city view when open) */
-body { --dock-r: calc(var(--safe-r) + 56px); --adv-r: calc(var(--safe-r) + 316px); }
-body.city-open { --dock-r: calc(var(--safe-r) + var(--city-w) + 12px + 56px); --adv-r: calc(var(--safe-r) + var(--city-w) + 12px); }
+/* --dock-r: space reserved on the right of the dock (zoom column; plus the city view or the advisor column when open) */
+body { --dock-r: calc(var(--safe-r) + 56px); }
+body.city-open, body.adv-open { --dock-r: calc(var(--safe-r) + var(--city-w) + 12px + 56px); }
 .advisor-bar { position: absolute; z-index: 14; left: calc((var(--safe-l) + 266px + 100vw - var(--dock-r)) / 2); transform: translateX(-50%); bottom: calc(12px + var(--safe-b)); display: flex; gap: 6px;
   padding: 6px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow);
   /* never wider than the gap between the lens column and the zoom column / city view: scroll instead of hiding under them */
@@ -187,27 +193,33 @@ body.city-open { --dock-r: calc(var(--safe-r) + var(--city-w) + 12px + 56px); --
 .advisor-bar.ov-l { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px); mask-image: linear-gradient(90deg, transparent, #000 36px); }
 .advisor-bar.ov-l.ov-r { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
 .adv-btn { flex: none; }
-body.city-open .advisor-bar .adv-btn { width: 48px; }
-body.city-open .advisor-bar .adv-btn .an { display: none; }
+body.city-open .advisor-bar .adv-btn, body.adv-open .advisor-bar .adv-btn { width: 48px; }
+body.city-open .advisor-bar .adv-btn .an, body.adv-open .advisor-bar .adv-btn .an { display: none; }
+/* up to ~1350 px wide the nine avatars only fit beside the right-hand column a little tighter (9 x 44 px + 8 x 2 px);
+ * below ~1275 px they wrap into rows instead of scrolling out of sight (one row keeps its round ends: 29 px = half its height) */
+@media (max-width: 1350px) {
+  body.city-open .advisor-bar, body.adv-open .advisor-bar { gap: 2px; flex-wrap: wrap; justify-content: center; border-radius: 29px; }
+  body.city-open .advisor-bar .adv-btn, body.adv-open .advisor-bar .adv-btn { width: 44px; }
+}
 .adv-btn { appearance: none; background: transparent; border: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 72px; padding: 2px 0; border-radius: 10px; color: var(--text); }
 .adv-btn .av { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 22px; background: radial-gradient(circle at 35% 30%, #2d3b52, #141c29); border: 2px solid rgba(216, 178, 106, 0.45); box-shadow: 0 2px 6px rgba(0,0,0,.5); transition: transform .12s, border-color .12s; }
 .adv-btn:hover .av { transform: translateY(-2px); border-color: var(--gold-hi); }
 .adv-btn.on .av { border-color: var(--gold-hi); box-shadow: 0 0 0 3px rgba(216, 178, 106, 0.25); }
 .adv-btn .an { font-size: 11px; line-height: 1.05; color: var(--muted); text-align: center; max-width: 72px; overflow: hidden; white-space: normal;
   display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
-/* centred over the dock, but kept between the lens column and the inspector (or the city view) */
-#advisorPanel { --adv-w: max(200px, min(460px, calc(100vw - var(--safe-l) - 266px - var(--adv-r) - 16px)));
-  left: clamp(calc(var(--safe-l) + 266px + var(--adv-w) / 2), calc((var(--safe-l) + 266px + 100vw - var(--dock-r)) / 2), calc(100vw - var(--adv-r) - 16px - var(--adv-w) / 2));
-  transform: translateX(-50%); bottom: calc(104px + var(--safe-b)); width: var(--adv-w); max-height: min(46vh, calc(100vh - var(--panel-top) - 116px - var(--safe-b))); overflow: auto; display: none; }
-body.city-open #advisorPanel { bottom: calc(160px + var(--safe-b)); max-height: min(46vh, calc(100vh - var(--panel-top) - 172px - var(--safe-b))); }
+/* desktop: the advisor takes the right-hand column, as wide and tall as the city view, which covers it while open
+ * (body.adv-open, set by ui/layout.js, moves the dock and the zoom off it; the fit rect leaves it out) */
+#advisorPanel { right: var(--safe-r); top: var(--panel-top); bottom: calc(16px + var(--safe-b)); width: var(--city-w); z-index: 19; overflow: auto; display: none; }
 #advisorPanel .panel-head { position: sticky; top: 0; background: var(--panel-solid); z-index: 2; border-radius: var(--radius) var(--radius) 0 0; }
 .adv-items li.link:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 #advisorPanel.open { display: block; }
-/* desktop: keep the advisor panel above the explorer instead of half under it */
+/* desktop: the advisor column ends where the explorer starts */
 @media (min-width: 901px) and (min-height: 501px) {
   body.explorer-open .zoom-ctl { flex-direction: row; bottom: calc(min(52vh, 560px) + 8px); }
   body.explorer-open .advisor-bar { display: none; }
-  body.explorer-open #advisorPanel { bottom: calc(min(52vh, 560px) + 8px); max-height: min(46vh, calc(100vh - min(52vh, 560px) - var(--panel-top) - 20px)); }
+  body.explorer-open #advisorPanel { bottom: calc(min(52vh, 560px) + 8px); }
+  /* with the right-hand column taken (ficha or advisor) the inspector would only sit under it: the catalejo gives the data */
+  body.city-open #inspector, body.adv-open #inspector { display: none; }
 }
 .adv-picker { display: none; }
 #advBody { padding: 0 14px 14px; }
@@ -221,7 +233,7 @@ body.city-open #advisorPanel { bottom: calc(160px + var(--safe-b)); max-height: 
 
 /* ---------------------------------------------------------------- zoom */
 .zoom-ctl { position: absolute; z-index: 14; right: var(--safe-r); bottom: calc(16px + var(--safe-b)); display: flex; flex-direction: column; gap: 6px; }
-body.city-open .zoom-ctl { right: calc(var(--safe-r) + var(--city-w) + 12px); }
+body.city-open .zoom-ctl, body.adv-open .zoom-ctl { right: calc(var(--safe-r) + var(--city-w) + 12px); }
 .zoom-ctl .btn-icon { width: 40px; height: 40px; font-size: 20px; padding: 0; }
 .mobile-bar { display: none; }
 
@@ -234,7 +246,7 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
 .cv-name { font-family: var(--display); font-size: 32px; color: var(--gold-hi); line-height: 1.05; padding-right: 30px; }
 .cv-epithet { font-family: var(--display-i); font-style: italic; color: var(--text); font-size: 16px; margin-top: 2px; }
 .cv-meta { color: var(--muted); font-size: 13.5px; margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.cv-meta b { color: var(--text); font-variant-numeric: tabular-nums; }
+.cv-meta b { color: var(--text); }
 .cv-actions { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
 .cv-sec { padding: 12px 16px; border-bottom: 1px solid rgba(216, 178, 106, 0.12); }
 .cv-sec h3 { font-family: var(--sc); font-weight: 700; letter-spacing: 0.1em; font-size: 12.5px; color: var(--gold); text-transform: uppercase; margin-bottom: 8px; }
@@ -252,8 +264,8 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
 .cit-bars .b { position: absolute; left: 0; top: 2px; height: 12px; border-radius: 3px; background: linear-gradient(90deg, #b88d43, var(--gold-hi)); }
 .cit-bars .n { position: absolute; top: 0; width: 2px; height: 16px; background: #e9f1f7; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
 .cit-val { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.cit-share { font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--text); min-width: 42px; text-align: right; }
-.cit-row .lq { font-variant-numeric: tabular-nums; font-size: 12px; padding: 1px 6px; border-radius: 6px; min-width: 52px; text-align: center; }
+.cit-share { font-size: 12.5px; color: var(--text); min-width: 42px; text-align: right; }
+.cit-row .lq { font-size: 12px; padding: 1px 6px; border-radius: 6px; min-width: 52px; text-align: center; }
 .lq.hi { background: rgba(143, 194, 122, 0.18); color: #b7e0a3; }
 .lq.lo { background: rgba(217, 112, 90, 0.16); color: #f0a896; }
 .lq.mid { background: rgba(255,255,255,.06); color: var(--muted); }
@@ -263,7 +275,7 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
 .stat { padding: 7px 9px; border-radius: 8px; background: rgba(255, 255, 255, 0.035); }
 .stat small { color: var(--muted); display: block; font-size: 12px; }
-.stat b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.stat b { font-size: 16px; }
 .fun-list { margin: 0; padding-left: 18px; }
 .fun-list li { margin: 4px 0; }
 
@@ -283,7 +295,7 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
 .chk input { accent-color: var(--gold); }
 #exSearch { height: 30px; border-radius: 15px; border: 1px solid var(--line); background: #0f1620; padding: 0 12px; width: 180px; outline: none; }
 .ex-corr { color: var(--muted); font-size: 13.5px; padding: 0 0 6px; }
-.ex-corr b { color: var(--gold-hi); font-variant-numeric: tabular-nums; }
+.ex-corr b { color: var(--gold-hi); }
 .ex-corr em { font-family: var(--display-i); color: var(--text); }
 .ex-corr .ex-note { color: var(--dim); }
 .ex-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 12px; padding-bottom: 10px; }
@@ -303,7 +315,7 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
 .ex-row { height: var(--ex-row-h, 26px); align-items: center; font-size: 13.5px; cursor: pointer; border-bottom: 1px solid rgba(255, 255, 255, 0.03); }
 .ex-row:nth-child(odd) { background: rgba(255, 255, 255, 0.015); }
 .ex-row:hover, .ex-row.hot { background: rgba(216, 178, 106, 0.14); }
-.ex-row div { padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ex-row div { padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ex-row .pv { color: var(--muted); }
 .ex-row .na { color: var(--dim); }
 .ex-count { font-size: 12px; color: var(--dim); padding: 3px 8px; border-top: 1px solid rgba(216, 178, 106, 0.12); }
@@ -333,7 +345,8 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
 .about details summary { cursor: pointer; color: var(--gold); }
 .about details li { margin: 3px 0; }
 
-.toast { position: absolute; z-index: 70; left: 50%; top: var(--panel-top); pointer-events: none; transform: translateX(-50%); max-width: min(520px, calc(100vw - 32px));
+/* under the help (#modal); ui/toast.js centres it on the free part of the map */
+.toast { position: absolute; z-index: 55; left: 50%; top: var(--panel-top); pointer-events: none; transform: translateX(-50%); width: max-content; max-width: min(520px, calc(100vw - 32px));
   background: var(--panel-solid); border: 1px solid var(--line-strong); border-radius: 10px; padding: 10px 16px; box-shadow: var(--shadow); font-family: var(--display-i); font-size: 17px; text-align: center; }
 
 .loading { position: absolute; inset: 0; z-index: 90; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; background: var(--sea-deep); font-family: var(--display); color: var(--gold); font-size: 22px; transition: opacity .4s; }
@@ -344,6 +357,7 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
 /* ---------------------------------------------------------------- medium screens */
 @media (max-width: 1180px) {
   .turn-label { display: none; }
+  .subtitle .sub-long { display: none; }
 }
 @media (max-width: 1100px) {
   .adv-btn { width: 60px; }
@@ -355,7 +369,6 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
   .btn-icon .lbl { display: none; }
   #topbar { grid-template-columns: auto 1fr auto; }
   #inspector { width: 260px; }
-  body { --adv-r: calc(var(--safe-r) + 276px); }
   .adv-btn { width: 54px; }
   .adv-btn .an { max-width: 54px; }
   .ex-sel select { max-width: 140px; }
@@ -401,7 +414,7 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
     background: linear-gradient(0deg, rgba(8, 13, 20, 0.97) 60%, rgba(8, 13, 20, 0)); }
   .mobile-bar .btn { flex: 1; padding: 9px 4px; font-size: 14px; min-width: 0; min-height: 44px; }
   .zoom-ctl { bottom: calc(68px + var(--safe-b)); }
-  body.city-open .zoom-ctl { right: var(--safe-r); }
+  body.city-open .zoom-ctl, body.adv-open .zoom-ctl { right: var(--safe-r); }
   .zoom-ctl .btn-icon { width: 44px; height: 44px; }
   .btn-x { min-width: 44px; min-height: 44px; font-size: 28px; }
   .lens-item { min-height: 40px; }
@@ -415,22 +428,41 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
   .legend-cats { grid-template-columns: 1fr; max-height: 92px; overflow: auto; }
 
   .sheet, #lensPanel, #inspector, #advisorPanel, .city-view {
-    position: absolute; left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important; transform: none !important;
+    position: absolute; left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important; transform: translateY(var(--sheet-dy, 0px)) !important;
     width: 100% !important; max-height: 72vh; border-radius: 16px 16px 0 0; border-left: 0; border-right: 0; border-bottom: 0;
     padding-left: max(0px, env(safe-area-inset-left, 0px)); padding-right: max(0px, env(safe-area-inset-right, 0px)); padding-bottom: var(--safe-b);
     z-index: 30; overflow: auto; display: none;
   }
-  .sheet::after { content: ""; position: absolute; z-index: 3; top: 6px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: rgba(255, 255, 255, 0.18); }
+  /* the inner frame is absolute in a scrolling box: it would scroll away with the content */
+  .sheet::before { display: none; }
+  /* the handle: a 44 px grab zone at the top (the × keeps its corner); ui/layout.js moves the sheet with it */
+  .sheet-grip { display: block; position: sticky; top: 0; z-index: 3; flex: none; height: 44px; margin: 0 56px -44px; touch-action: none; cursor: grab; }
+  .sheet-grip::before { content: ""; position: absolute; top: 7px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: rgba(255, 255, 255, 0.22); }
+  /* the ficha has no header bar of its own: the handle is one, so the × sits on it instead of over the text */
+  .city-view > .sheet-grip { margin: 0; background: linear-gradient(rgba(216, 178, 106, 0.10), rgba(216, 178, 106, 0.10)), #111822; }
+  .sheet-drag { user-select: none; -webkit-user-select: none; }
+  .sheet-drag .sheet-grip { cursor: grabbing; }
   .sheet.open, #inspector.open, #advisorPanel.open { display: block; }
   #lensPanel.open { display: flex; }
-  .city-view { max-height: 88vh; z-index: 35; }
+  /* three heights (A.sheetLevel): a ficha opens at half height ('half'); 'full' is 88 %; 'peek' leaves just its title */
+  .city-view { max-height: 50vh; z-index: 35; }
+  #app .sheet[data-level="full"] { max-height: 88vh; }
+  #app .sheet[data-level="peek"] { max-height: calc(var(--peek-h, 64px) + var(--safe-b)); overflow: hidden; }
+  /* a ficha down to its tab keeps just its name: the label above it comes back with the rest (portrait only, like the levels) */
+  @media not all and (max-height: 500px) and (min-aspect-ratio: 1/1) {
+    #app .city-view[data-level="peek"] .cv-tag, #app .city-view[data-level="peek"] .pv-kicker { display: none; }
+  }
+  /* with a sheet down to its title, the legend and the zoom buttons stand on it instead of half under it */
+  body.sheet-peek .legend, body.sheet-peek .zoom-ctl { bottom: calc(var(--peek-h, 64px) + var(--safe-b) + 8px); }
+  #app .sheet.sheet-anim { transition: transform 0.16s ease-out, max-height 0.16s ease-out; }
   .city-view:not([hidden]) { display: block; }
   .panel-head { padding-top: 16px; position: sticky; top: 0; background: var(--panel-solid); z-index: 2; }
   .adv-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 4px; padding: 0 10px 8px; }
   .adv-picker .adv-btn { width: auto; min-width: 0; }
   .adv-picker .adv-btn .an { max-width: 100%; }
-  .cv-name { font-size: 26px; }
-  .cv-hero { padding-top: 18px; position: relative; }
+  .cv-name { font-size: 26px; padding-right: 0; }
+  .cv-hero { padding-top: 4px; position: relative; }
+  .cv-x { top: 0; margin: -44px 6px -44px 0; z-index: 4; background: transparent; }
   .explorer { height: 88vh; z-index: 36; border-radius: 16px 16px 0 0; display: flex; }
   .explorer[hidden] { display: none !important; }
   .ex-head { gap: 6px 8px; padding-top: 14px; }
@@ -467,7 +499,10 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
     max-height: none; border-radius: 12px 0 0 12px; border: 1px solid var(--line); border-right: 0;
     padding-bottom: 0; padding-right: max(0px, env(safe-area-inset-right, 0px));
   }
-  .sheet::after { display: none; }
+  .sheet-grip { display: none; }
+  .city-view > .sheet-grip { display: block; }
+  .sheet-grip::before { display: none; }
+  #app .sheet[data-level] { max-height: none; overflow: auto; }
   .panel-head { padding-top: 10px; }
   .zoom-ctl { flex-direction: row; }
 }
@@ -508,12 +543,12 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
 /* ficha-provincia (ui/province.js: rendered inside .city-view, reusing its cv-* hero and sections) */
 .pv-kicker { font-family: var(--sc); font-weight: 700; letter-spacing: 0.1em; font-size: 12px; color: var(--gold); text-transform: uppercase; margin-bottom: 2px; }
 .pv-meme { margin-top: 8px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: rgba(216, 178, 106, 0.10); font-size: 14px; color: var(--text); }
-.pv-meme b { color: var(--gold-hi); font-variant-numeric: tabular-nums; }
+.pv-meme b { color: var(--gold-hi); }
 .pv-ind-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
 .pv-ind { padding: 7px 9px; border-radius: 8px; background: rgba(255, 255, 255, 0.035); }
 .pv-ind small { color: var(--muted); display: block; font-size: 12px; }
-.pv-ind b { font-size: 16px; font-variant-numeric: tabular-nums; }
-.pv-rank { display: block; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; margin-top: 1px; }
+.pv-ind b { font-size: 16px; }
+.pv-rank { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; }
 .pv-arrow { font-size: 11px; }
 .pv-arrow.neu { color: var(--muted); }
 .pv-arrow.good { color: var(--good); }
@@ -522,17 +557,17 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
 .pv-gva span { min-width: 2px; }
 .pv-gva-key { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; color: var(--muted); font-size: 12.5px; }
 .pv-gva-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
-.pv-gva-key b { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+.pv-gva-key b { color: var(--text); font-weight: 500; }
 
 /* medallas-ciudad */
 .cv-tag { display: inline-block; font-family: var(--sc); font-weight: 700; letter-spacing: 0.12em; font-size: 11.5px; color: var(--gold-hi); text-transform: uppercase;
   padding: 2px 9px; margin-bottom: 5px; border: 1px solid var(--line-strong); border-radius: 4px; background: rgba(216, 178, 106, 0.12); }
 .medal-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.medal { font-size: 12.5px; color: var(--text); padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); font-variant-numeric: tabular-nums; cursor: default; }
+.medal { font-size: 12.5px; color: var(--text); padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); cursor: default; }
 .medal.top { border-color: var(--line-strong); background: rgba(216, 178, 106, 0.14); color: var(--gold-hi); }
 .medal.low { color: var(--muted); border-style: dashed; }
-.district .d-lq { font-size: 12px; font-weight: 600; color: var(--gold-hi); font-variant-numeric: tabular-nums; }
-.stat .vs-es { display: block; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 1px; }
+.district .d-lq { font-size: 12px; font-weight: 600; color: var(--gold-hi); }
+.stat .vs-es { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
 .stat .vs-es.good { color: var(--good); }
 .stat .vs-es.bad { color: var(--danger); }
 
@@ -543,7 +578,7 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
 .tesoro-title { align-self: center; font-family: var(--sc); font-weight: 700; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold); margin-right: 2px; white-space: nowrap; }
 .tesoro-chip, .tesoro-toggle { appearance: none; font: inherit; color: var(--text); cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
   padding: 2px 9px 2px 6px; border-radius: 999px; background: rgba(20, 28, 40, 0.85); border: 1px solid rgba(216, 178, 106, 0.18);
-  font-variant-numeric: tabular-nums; font-size: 13.5px; line-height: inherit; white-space: nowrap; }
+  font-size: 13.5px; line-height: inherit; white-space: nowrap; }
 .tesoro-chip b { font-weight: 700; }
 .tesoro-chip .tl { color: var(--muted); }
 .tesoro-toggle { border-style: dashed; border-color: rgba(216, 178, 106, 0.45); color: var(--gold-hi); }
@@ -563,3 +598,199 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
   .yield-bar:not(.show-tesoro) .tesoro-toggle { padding: 3px 3px; }
   .yield-bar:not(.show-tesoro) .tesoro-toggle .tl { display: none; }
 }
+
+/* ===== ronda 1 · enlace ===== */
+
+/* ---- buscador: insignia «/» (solo escritorio; se va al escribir) */
+.search-key { display: none; }
+@media (min-width: 901px) and (min-height: 501px) {
+  #search { padding-right: 36px; }
+  .search-key { display: block; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none;
+    font-family: var(--sc); font-weight: 700; font-size: 12px; line-height: 1; color: var(--muted);
+    padding: 3px 7px; border: 1px solid var(--line); border-radius: 5px; background: rgba(255, 255, 255, 0.04); }
+  .search-wrap:focus-within .search-key, #search:not(:placeholder-shown) ~ .search-key { display: none; }
+}
+/* the results list lives in the top bar's stacking context: while it is shown, lift the bar over the open sheets */
+#topbar:has(#searchResults:not([hidden])) { z-index: 40; }
+
+/* ---- bando de bienvenida (ui/welcome.js): escritorio, junto a Lentes sobre el Atlántico; móvil, hoja corta sobre la barra */
+.welcome { position: absolute; z-index: 16; left: calc(var(--safe-l) + 266px); top: var(--panel-top); width: 250px;
+  max-height: calc(100vh - var(--panel-top) - 100px - var(--safe-b)); overflow: auto; padding: 14px 16px 12px;
+  background: linear-gradient(180deg, rgba(216, 178, 106, 0.12), rgba(216, 178, 106, 0) 140px), var(--panel-solid);
+  border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow); }
+.welcome::before { content: ""; position: absolute; inset: 3px; border: 1px solid rgba(216, 178, 106, 0.1); border-radius: calc(var(--radius) - 3px); pointer-events: none; }
+.welcome .btn-x { position: absolute; top: 6px; right: 6px; z-index: 1; }
+.wl-kicker, .wl-label { font-family: var(--sc); font-weight: 700; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold); }
+.wl-title { font-family: var(--display); font-size: 25px; color: var(--gold-hi); line-height: 1.1; margin: 2px 30px 6px 0; }
+.wl-lema { font-family: var(--display-i); font-style: italic; font-size: 16.5px; line-height: 1.25; color: var(--text); margin: 0; }
+.wl-text { color: var(--muted); font-size: 14px; margin: 8px 0 10px; }
+.wl-label { margin-bottom: 6px; }
+.wl-starts { display: flex; flex-direction: column; gap: 6px; }
+.wl-start { appearance: none; display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 7px 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); color: var(--text); cursor: pointer; transition: border-color .15s, background .15s; }
+.wl-start:hover { border-color: var(--line-strong); background: rgba(216, 178, 106, 0.1); }
+.wl-start:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.wl-start .wi { font-size: 21px; line-height: 1; flex: none; }
+.wl-start b { display: block; color: var(--gold-hi); font-weight: 700; }
+.wl-start small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.25; }
+.wl-foot { color: var(--muted); font-size: 12.5px; margin: 9px 0 0; }
+.wl-again { margin: -4px 0 12px; }
+/* desktop: welcome.js measures where the Canarias box and its title fall and adds steps to data-short until the card ends
+   above them. 1: the motto says what this is, without the extra line; 2: the buttons' notes too; 3: the kicker and the
+   foot; 4 (windows about 550 px high): the label, and the three buttons in a row */
+@media (min-width: 901px) and (min-height: 501px) {
+  .welcome[data-short~="1"] .wl-text { display: none; }
+  .welcome[data-short~="1"] .wl-label { margin-top: 10px; }
+  .welcome[data-short~="2"] .wl-start small { display: none; }
+  .welcome[data-short~="3"] .wl-kicker, .welcome[data-short~="3"] .wl-foot, .welcome[data-short~="4"] .wl-label { display: none; }
+  .welcome[data-short~="4"] .wl-starts { flex-direction: row; margin-top: 10px; }
+  .welcome[data-short~="4"] .wl-start { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; padding: 6px 4px; text-align: center; }
+  .welcome[data-short~="4"] .wl-start b { font-size: 13px; line-height: 1.15; }
+}
+
+@media (max-width: 900px), (max-height: 500px) {
+  .welcome { left: var(--safe-l); right: var(--safe-r); top: auto; bottom: calc(68px + var(--safe-b)); width: auto; max-height: 52vh;
+    z-index: 17; padding: calc(10px + var(--wl-reach, 0px)) 14px 10px; border-radius: 14px; }
+  .welcome .btn-x { top: 2px; right: 2px; }
+  .wl-title { font-size: 22px; margin-bottom: 4px; }
+  .wl-lema { font-size: 15.5px; }
+  .wl-text, .wl-start small { display: none; }
+  .wl-label { margin-top: 8px; }
+  .wl-starts { flex-direction: row; }
+  .wl-start { flex: 1 1 0; min-width: 0; min-height: 56px; flex-direction: column; justify-content: center; gap: 3px; padding: 6px 4px; text-align: center; }
+  .wl-start b { font-size: 13.5px; line-height: 1.15; }
+  .wl-foot { margin-top: 7px; font-size: 12px; }
+}
+/* phone landscape: the left column the map's fit rect already leaves to the legend (the card covers the legend a moment) */
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  .welcome { right: auto; top: calc(var(--topbar-b, 56px) + 4px); bottom: auto; width: min(240px, calc(100vw - 100px));
+    max-height: calc(100vh - var(--topbar-b, 56px) - 68px - var(--safe-b)); padding: 8px 12px; border-radius: 12px; }
+  .wl-kicker { display: none; }
+  .wl-title { font-size: 19px; margin-right: 34px; }
+  .wl-lema { font-size: 14px; }
+  .wl-label { margin-top: 6px; margin-bottom: 4px; }
+  .wl-starts { flex-direction: column; gap: 4px; }
+  .wl-start { flex: none; min-height: 36px; flex-direction: row; justify-content: flex-start; gap: 8px; padding: 4px 8px; text-align: left; }
+  .wl-start .wi { font-size: 17px; }
+  .wl-foot { display: none; }
+  /* it stands where the legend is: the legend waits underneath, whole, instead of peeking out below the card */
+  #welcome:not([hidden]) ~ .legend { visibility: hidden; }
+}
+
+/* ===== ronda 1 · fichas ===== */
+/* R1-fichas-6: hasta dos medallas de la taifa, una por línea */
+.pv-meme .pv-medal { display: block; }
+.pv-meme .pv-medal + .pv-medal { margin-top: 3px; }
+
+/* ===== ronda 1 · inspector ===== */
+/* catalejo (#mapTip): placed with transform by ui/inspector.js, below-right of the mouse */
+.map-tip { left: 0; top: 0; max-width: 280px; line-height: 1.3; will-change: transform; }
+.map-tip .tip-val { color: var(--text); margin-top: 2px; }
+.map-tip .tip-num { color: var(--gold-hi); font-weight: 700; }
+.map-tip .tip-sub { color: var(--muted); font-size: 12.5px; }
+.map-tip .tip-act { margin-top: 3px; color: var(--gold); font-family: var(--sc); font-weight: 700; font-size: 12.5px; letter-spacing: 0.04em; }
+.map-tip .tip-extra { margin-top: 3px; color: var(--muted); font-size: 12.5px; }
+
+/* rendimientos de la casilla: title with the scale, cells are buttons (a tap shows the rule under the grid) */
+.insp-h { font-family: var(--sc); font-weight: 700; font-size: 12.5px; letter-spacing: 0.06em; color: var(--gold); margin: 10px 0 -4px; cursor: help; }
+#inspBody button.yield-cell { width: 100%; min-width: 0; color: inherit; cursor: help; }
+#inspBody button.yield-cell:hover { border-color: var(--line-strong); }
+#inspBody button.yield-cell:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.yield-note { color: var(--muted); font-size: 12.5px; line-height: 1.3; margin: -4px 0 10px; }
+
+/* phones: the province sheet (and the city) one tap away, right under the title */
+.insp-ctas { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 4px; }
+.insp-cta { width: 100%; min-height: 44px; padding: 8px 12px; font-size: 15px; white-space: normal; text-align: center; }
+
+/* desktop: the folded Inspector (its state at start) is only as wide as its header, so it hides less map */
+#inspector.collapsed { width: auto; }
+
+/* phones: right after a tap opens the sheet, a double tap's second tap goes through it to the map */
+#inspector.insp-fresh { pointer-events: none; }
+
+/* ===== ronda 1 · layout ===== */
+
+/* ===== ronda 1 · lentes ===== */
+
+/* R1-lentes-1 · two parchment tabs over the lens list («En serio · 17» / «Medio en broma · 19») */
+.lens-tabs { display: flex; gap: 4px; flex: none; padding: 0 10px 6px; }
+.lens-tab { flex: 1 1 auto; min-width: 0; appearance: none; cursor: pointer; padding: 5px 6px; border-radius: 8px 8px 3px 3px;
+  border: 1px solid var(--line); background: rgba(236, 226, 204, 0.05); color: var(--muted); font-size: 13.5px; line-height: 1.15;
+  white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
+.lens-tab b { font-weight: 700; }
+.lens-tab:hover { border-color: var(--line-strong); color: var(--text); }
+.lens-tab[aria-selected="true"] { background: linear-gradient(#f1e4c4, #dcc898); border-color: var(--gold); color: #2a2014; }
+.lens-tab:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+/* more lenses below: fade the foot of the list */
+.lens-list.ov-b { -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 34px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 34px), transparent); }
+
+/* R1-lentes-2 · the legend says it filters; the count takes the hint's place while it does */
+.legend-hint { color: var(--muted); font-style: italic; font-size: 12px; line-height: 1.3; margin-top: 3px; overflow: hidden; }
+.legend .legend-hint.readout { color: var(--gold-hi); font-style: normal; }
+
+/* R1-lentes-3 · ends with their value, ticks that fit and never break, separate keys, whole source */
+.legend-ticks > span { position: absolute; top: 0; white-space: nowrap; transform: translateX(-50%); }
+.legend-ticks > .lo { left: 0; transform: none; }
+.legend-ticks > .hi { left: auto; right: 0; transform: none; }
+.legend .null-key { margin-right: 14px; }
+@media (min-width: 901px) and (min-height: 701px) {
+  .legend-hist { height: 32px; }
+}
+/* short desktop windows: the 22 px histogram of style.css and the hint on one line (at 12 px only «tramo» went to a
+   second one), so the lens list above keeps its room; the hint stays, since the filter count takes its place */
+@media (min-width: 901px) and (min-height: 501px) and (max-height: 700px) {
+  .legend-hint { font-size: 11px; }
+}
+@media (max-height: 820px) {
+  .legend .src { white-space: normal; }
+}
+@media (max-height: 820px) and (min-width: 901px) and (min-height: 501px) {
+  .legend .src { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+}
+/* the Production icon (grey on night blue) brightened where its cell can be told apart */
+.yield-cell[title="Producción"] .yi, .yield-chip[title^="Producción:"] .yi { filter: brightness(2.1); }
+
+/* R1-lentes-4 · back to Terreno (×) and previous / next lens (◀ ▶) from the legend's header */
+.legend-head { display: flex; align-items: flex-start; gap: 4px; }
+.legend-head h3 { flex: 1; min-width: 0; }
+/* narrow buttons, reaching into the padding: the title keeps most of the line (legend.js shrinks the longest ones a little) */
+.legend-nav { display: flex; flex: none; gap: 0; margin: -3px -9px 0 0; }
+.legend-nav button { appearance: none; display: grid; place-items: center; width: 22px; height: 26px; padding: 0; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--muted); font-size: 11px; line-height: 1; cursor: pointer; transition: color .15s, border-color .15s, background .15s; }
+.legend-nav button:hover { color: var(--gold-hi); border-color: var(--line); background: rgba(216, 178, 106, 0.08); }
+.legend-nav button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.legend-nav .legend-off { font-size: 21px; }
+.legend-src-short { display: none; }
+
+/* phones: two-column lens list under fixed tabs; the folded legend keeps the × and a short source line */
+@media (max-width: 900px), (max-height: 500px) {
+  .lens-tabs { padding: 0 12px 8px; }
+  .lens-tab { min-height: 40px; font-size: 14.5px; }
+  .lens-pane { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 6px; }
+  .lens-pane .lens-group { grid-column: 1 / -1; }
+  .lens-pane .lens-item { gap: 6px; padding: 3px 6px; line-height: 1.15; }
+  .lens-pane .lens-swatch { width: 16px; }
+  .legend-nav .legend-step { display: none; }
+  .legend-nav .legend-off { position: absolute; top: 0; right: 40px; width: 40px; height: 40px; border: 0; font-size: 24px; }
+  .legend .legend-head.with-off h3 { padding-right: 70px; }
+  /* the × and ⓘ are 40 px tall: the scale starts below them (7 px padding + 33 px), or their lower third would filter instead */
+  .legend:not(.expanded) .legend-head.with-off { min-height: 33px; }
+  .legend-hint { font-size: 11.5px; }
+  .legend-src-short { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; color: var(--dim); font-size: 11.5px; margin-top: 3px; overflow: hidden; }
+  .legend-src-short::before { content: "Fuente: "; }
+  .legend.expanded .legend-src-short { display: none; }
+  /* opened with ⓘ it never climbs under the top bar (phone landscape): it scrolls instead */
+  .legend.expanded { max-height: calc(100% - var(--topbar-b, 60px) - 80px - var(--safe-b)); overflow-y: auto; scrollbar-width: thin; }
+}
+/* phone upright: the sheet is as tall with either tab (the hidden pane keeps its place, unseen), so the tabs never move under the finger */
+@media (max-width: 900px) and (min-height: 501px) {
+  .lens-list:has(> .lens-pane) { display: grid; align-content: start; }
+  .lens-list > .lens-pane { grid-area: 1 / 1; }
+  .lens-list > .lens-pane[hidden] { display: grid !important; visibility: hidden; } /* over style.css's [hidden] { display: none !important } */
+}
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  .lens-tab { min-height: 36px; }
+  .lens-pane .lens-item { min-height: 36px; }
+}
+
+/* ===== ronda 1 · mapa ===== */

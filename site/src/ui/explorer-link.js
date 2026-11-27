@@ -42,22 +42,38 @@
           if (list.length > 3) A.flyToList(list, 20); else A.flyToHex(main >= 0 ? main : list[0], 20);
         },
       });
+      // desktop: the view before opening, when the user had moved the map (closing returns to it), and oy2, where the
+      // opening's slide takes it (same zoom and x). A view off that path means the user moved the map meanwhile: keep it
+      let back = null;
+      const flyBack = (v) => { const { W, H } = M.size(); M.flyTo((W / 2 - v.ox) / v.s, -(H / 2 - v.oy) / v.s, M.data().R * v.s, { x: W / 2, y: H / 2 }); };
+      const onPath = (v) => { const w = M.view; return Math.abs(w.s / v.s - 1) < 1e-3 && Math.abs(w.ox - v.ox) < 1 && w.oy > Math.min(v.oy, v.oy2) - 1 && w.oy < Math.max(v.oy, v.oy2) + 1; };
       A.closeExplorer = () => {
-        const fresh = !picked;
+        const fresh = !picked, v = back && onPath(back) ? back : null;
         T.explorer.close();
         picked = null;
+        back = null;
         document.body.classList.remove("explorer-open");
         A.updateFitRect();
-        if ((!U.isMobile() && fresh) || M.sheetFitted()) M.fit(true);
+        // a pick or the user's own move went somewhere on purpose: stay there. Otherwise back to the remembered view, or
+        // refit a map still untouched
+        if (!U.isMobile() && fresh && v) flyBack(v);
+        else if ((!U.isMobile() && fresh && !A.userMoved) || M.sheetFitted()) M.fit(true);
       };
       const toggle = () => {
         if (T.explorer.isOpen()) { A.closeExplorer(); return; }
         if (U.isMobile()) { A.closeSheets(); A.closeCity(); }
+        const look = M.getView(); // the point in the middle of what is on screen now
         T.explorer.open();
         document.body.classList.add("explorer-open");
         A.updateFitRect();
-        // desktop: the explorer takes the bottom of the screen, so refit Spain into what is left
-        if (!U.isMobile()) M.fit(true);
+        if (U.isMobile()) return;
+        // desktop: the explorer takes the bottom of the screen. An untouched map is refitted into what is left; a moved one
+        // keeps its zoom and only slides up if the point being looked at went under the explorer
+        if (!A.userMoved && !(A.fichaCam && A.fichaCam.held())) { M.fit($("loading").classList.contains("done")); return; }
+        const s = M.view.s, fr = M.fitRect();
+        back = { s, ox: M.view.ox, oy: M.view.oy, oy2: M.view.oy };
+        const sx = look.x * s + M.view.ox, sy = M.view.oy - look.y * s;
+        if (sy > fr.y + fr.h) { M.flyTo(look.x, look.y, null, { x: sx, y: fr.y + fr.h / 2 }); back.oy2 = fr.y + fr.h / 2 + look.y * s; }
       };
       btns.forEach((b) => b.addEventListener("click", toggle));
     }
