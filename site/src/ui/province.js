@@ -52,14 +52,155 @@
       return { r, n: s.n };
     }
     const betterOf = (key) => { const l = (DATA.lenses || []).find((x) => x.key === key); return l && (l.better === "up" || l.better === "down") ? l.better : null; };
-    function arrowHTML(x, med, lensKey) {
-      if (x == null || med == null) return "";
-      const up = x > med, eq = x === med, b = betterOf(lensKey);
-      const cls = eq || !b ? "neu" : (up === (b === "up")) ? "good" : "bad";
-      const t = eq ? "en la mediana de España" : (up ? "por encima" : "por debajo") + " de la mediana de España (" + U.fmt(med) + ")";
-      return `<span class="pv-arrow ${cls}" title="${U.esc(t)}">${eq ? "＝" : up ? "▲" : "▼"}</span>`;
+    // R3-provincia-1: España, the same reference as the city sheet: the 52 provinces' mean weighted by population. Density
+    // by area: that is Spain's own (Σ habitantes / Σ km²), not the density the average Spaniard lives in
+    const ES_W = { dens: "area" }, esRef = {};
+    function spainOf(f) {
+      if (f in esRef) return esRef[f];
+      const col = P[f], wc = P[ES_W[f] || "pop"];
+      let s = 0, w = 0;
+      if (col && wc) col.forEach((v, i) => { const p = wc[i]; if (typeof v === "number" && isFinite(v) && p > 0) { s += v * p; w += p; } });
+      return (esRef[f] = w ? s / w : null);
+    }
+    /** «▲ España 10,6 %», printed; the arrow green or red as the lens says better is up or down */
+    function esHTML(x, es, lensKey, unit) {
+      if (x == null || es == null) return "";
+      const d = x - es, tie = Math.abs(d) < Math.abs(es) * 0.005, b = betterOf(lensKey);
+      const cls = tie || !b ? "neu" : (d > 0) === (b === "up") ? "good" : "bad";
+      const t = tie ? "como la media de España" : (d > 0 ? "por encima" : "por debajo") + " de la media de España";
+      return `<span class="pv-es"><span class="pv-arrow ${cls}" title="${t}" aria-label="${t}">${tie ? "＝" : d > 0 ? "▲" : "▼"}</span> España ${U.esc(U.fmt(es, unit))}</span>`;
     }
     const pct1 = (v) => (v * 100).toFixed(1).replace(".", ",") + " %";
+    const x1 = (v) => v.toFixed(1).replace(".", ",");
+    const fsrc = (f) => (((DATA.exP && DATA.exP.fields) || {})[f] || {}).source || "";
+    /** «a, b y c» */
+    const andList = (a) => (a.length > 1 ? a.slice(0, -1).join(", ") + " y " + a[a.length - 1] : a[0] || "");
+    /** one block's sources, grouped: «renta, mayores de 65 y extranjeros: INE (2024); paro (EPA): INE (2025)» */
+    function srcLine(items) {
+      const g = [];
+      items.forEach(([lab, s]) => { if (!s) return; let x = g.find((y) => y.s === s); if (!x) g.push((x = { s, l: [] })); if (x.l.indexOf(lab) < 0) x.l.push(lab); });
+      return g.map((x) => U.esc(andList(x.l) + ": " + x.s)).join("; ");
+    }
+
+    // R3-provincia-2: Spain's share of each sector, Σ VAB·cuota / Σ VAB over the provinces with both figures
+    const esGva = {};
+    function spainGva(f) {
+      if (f in esGva) return esGva[f];
+      let s = 0, w = 0;
+      if (P[f] && P.gva) P[f].forEach((v, i) => { const g = P.gva[i]; if (typeof v === "number" && g > 0) { s += v * g; w += g; } });
+      return (esGva[f] = w ? s / w : null);
+    }
+    function gvaRowsHTML(gv) {
+      const rows = gv.map(([v, lab, col, f]) => ({ v, lab, col, es: spainGva(f) })).sort((a, b) => b.v - a.v);
+      const max = Math.max(0.0001, ...rows.map((r) => Math.max(r.v, r.es || 0)));
+      const w = (v) => ((v / max) * 100).toFixed(1) + "%";
+      return `<div class="pv-gva-key pv-gva-rows">` + rows.map((r) => {
+        const lq = r.es ? r.v / r.es : null, pill = lq != null && lq >= 1.25;
+        const tip = `${r.lab}: ${pct1(r.v)} del VAB` + (r.es ? ` · España ${pct1(r.es)}` + (lq != null ? ` (×${x1(lq)})` : "") : "");
+        return `<div class="pv-gva-row" title="${U.esc(tip)}"><span class="pv-gl"><i style="background:${r.col}"></i>${U.esc(r.lab)}</span>` +
+          `<span class="pv-gb"><span class="b" style="width:${w(r.v)};background:${r.col}"></span>${r.es ? `<span class="n" style="left:${w(r.es)}"></span>` : ""}</span>` +
+          `<span class="pv-gv"><b>${pct1(r.v)}</b>${pill ? `<span class="d-lq">×${x1(lq)}</span>` : ""}</span></div>`;
+      }).join("") + `</div>`;
+    }
+
+    // R3-provincia-3: mean yield per hex and its place, computed as «Líderes» does (ui/topbar.js): only provinces with 5
+    // hexes or more compete, so that Ceuta's or Melilla's single hex cannot top the table
+    const MIN_HEX = 5;
+    let ystats = null;
+    function yieldStats() {
+      if (ystats) return ystats;
+      const c = A.cols, n = c && c.prov ? c.prov.length : 0, sum = {}, cnt = {}, means = {};
+      for (let i = 0; i < n; i++) {
+        const p = c.prov[i], s = sum[p] || (sum[p] = {});
+        cnt[p] = (cnt[p] || 0) + 1;
+        U.YIELDS.forEach((y) => { const col = c[y.key]; if (col) s[y.key] = (s[y.key] || 0) + (col[i] || 0); });
+      }
+      U.YIELDS.forEach((y) => { means[y.key] = Object.keys(cnt).filter((p) => cnt[p] >= MIN_HEX && sum[p][y.key] != null).map((p) => sum[p][y.key] / cnt[p]); });
+      return (ystats = { sum, cnt, means });
+    }
+    function yieldsHTML(code, name) {
+      const ys = yieldStats(), n = ys.cnt[code] || 0, s = ys.sum[code];
+      if (!n || !s) return "";
+      const ok = n >= MIN_HEX;
+      let pool = 0;
+      const cells = U.YIELDS.filter((y) => s[y.key] != null).map((y) => {
+        const m = s[y.key] / n, all = ys.means[y.key], r = ok ? 1 + all.filter((v) => v > m).length : null;
+        pool = all.length;
+        const tip = `${y.label}: ${x1(m)} de 12 de media en sus ${U.fmt(n)} casillas` + (r ? ` · #${r} de ${all.length} provincias` : " · fuera del puesto");
+        return `<div class="yield-cell" data-y="${y.key}" title="${U.esc(tip)}"><span class="yi">${y.icon}</span><b>${x1(m)}</b><small>${y.label}</small>` +
+          `<span class="pv-yr${r && r <= 3 ? " top" : ""}">${r ? `#${r} de ${all.length}` : "sin puesto"}</span></div>`;
+      }).join("");
+      if (!cells) return "";
+      const note = ok
+        ? `Media de las notas (de 0 a 12) de sus ${U.fmt(n)} casillas. El puesto, entre las ${pool} provincias con ${MIN_HEX} casillas o más, como en «Líderes».`
+        : `${U.esc(name)} tiene ${n === 1 ? "una sola casilla" : U.fmt(n) + " casillas"}: con menos de ${MIN_HEX}, una casilla decide la media, así que se queda fuera del puesto (como en «Líderes»).`;
+      return `<h3>Rendimientos (media por hexágono) <button type="button" class="cv-help" data-pv-alm="rendimientos" aria-label="Cómo se calculan los rendimientos" title="Cómo se calculan (almanaque)">?</button></h3>` +
+        `<div class="yield-grid">${cells}</div><div class="note${ok ? "" : " pv-warn"}">${note}</div>`;
+    }
+
+    // R3-provincia-3: «Ciudades y pueblos», the most populated municipalities (explorer_munis; until it arrives, the cities)
+    function townsHTML(code) {
+      const D = A.DATA || DATA, X = D.exM && D.exM.cols;
+      let rows = [], total = 0;
+      if (X && X.code && X.prov && X.pop) {
+        for (let i = 0; i < X.code.length; i++) if (String(X.prov[i]) === code) { total++; rows.push(i); }
+        rows = rows.sort((a, b) => (X.pop[b] || 0) - (X.pop[a] || 0)).slice(0, 7)
+          .map((i) => ({ id: String(X.code[i]), name: X.name[i], pop: X.pop[i], hex: X.hex ? X.hex[i] : null }));
+      } else {
+        rows = (D.cities || []).filter((c) => String(c.prov) === code).sort((a, b) => (b.pop || 0) - (a.pop || 0)).slice(0, 7)
+          .map((c) => ({ id: String(c.id), name: c.name, pop: c.pop, hex: c.hex }));
+      }
+      if (!rows.length) return "";
+      const list = rows.map((t) => (A.cityById && A.cityById.has(t.id)
+        ? `<button type="button" class="pv-town" data-pv-city="${U.esc(t.id)}" title="${U.esc("Abrir la ficha de " + t.name)}"><span class="pv-ti" aria-hidden="true">🏰</span>` +
+          `<b>${U.esc(t.name)}</b><span class="pv-tp">${U.fmt(t.pop)} hab</span><span class="pv-tgo">Ver ciudad →</span></button>`
+        : `<button type="button" class="pv-town" data-pv-muni="${U.esc(t.id)}" data-pv-hex="${t.hex == null ? "" : U.esc(t.hex)}" data-pv-name="${U.esc(t.name)}" title="${U.esc("Volar a " + t.name + " y fijarlo en el Inspector")}">` +
+          `<span class="pv-ti" aria-hidden="true">🏘️</span><b>${U.esc(t.name)}</b><span class="pv-tp">${U.fmt(t.pop)} hab</span><span class="pv-tgo">Ver en el mapa →</span></button>`)).join("");
+      const more = total > rows.length && T.explorer && T.explorer.show
+        ? `<button type="button" class="cv-more pv-ex" data-pv-ex>Ver los ${U.fmt(total)} municipios en el Explorador →</button>` : "";
+      return `<h3>Ciudades y pueblos</h3><div class="pv-towns">${list}</div>${more}`;
+    }
+    const townSrc = () => { const f = ((A.DATA || DATA).exM || {}).fields; return (f && f.pop && f.pop.source) || fsrc("pop"); };
+    /** a town without a city sheet: what the search does with it (the sheet gives way to the Inspector, which shows it) */
+    function flyPin(code, name, hex) {
+      const mh = M.data && M.data().muniHexes, own = mh && mh.get(code);
+      if (!(hex >= 0) && own && own.length) hex = own[0];
+      if (!(hex >= 0)) { A.toast("Ese municipio no tiene hexágono propio (es muy pequeño)."); return; }
+      if (A.fichaCam) A.fichaCam.forget();
+      A.closeCity();
+      const target = { code, name }, list = A.highlightMuni(code, hex);
+      if (!U.isMobile()) { if ($("advisorPanel").classList.contains("open")) A.closeSheet("advisorPanel"); A.pin(hex, target); }
+      else { M.setSelected(hex); A.renderInspector(hex, target); A.openSheet("inspector"); }
+      if (list.length > 3) A.flyToList(list, 22); else A.flyToHex(hex, 22);
+    }
+    /** the province's municipalities in the Explorer: its table filtered by the INE code (they all start with it) */
+    function showTowns(code) {
+      if (!T.explorer || !T.explorer.show) return;
+      // asked of ui/explorer.js (peticiones.md): its own province filter, which reads «Cuenca» and not the code «16»
+      if (T.explorer.provFilter) { T.explorer.show({ ds: "munis", prov: code }); return; }
+      if (T.explorer.show({ ds: "munis" }) === false) return;
+      const q = $("exSearch");
+      if (!q || (T.explorer.dataset && T.explorer.dataset() !== "munis")) return;
+      q.value = code;
+      q.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+
+    // R3-provincia-3: the community (lights and frames its provinces) and the sister provinces (each opens its sheet)
+    const ccaaOf = (k) => (P.ccaa ? P.ccaa[k] : null);
+    function ccaaHexes(cc) {
+      const c = A.cols, out = [];
+      if (c && c.ccaa) for (let i = 0; i < c.ccaa.length; i++) if (String(c.ccaa[i]) === cc) out.push(i);
+      return out;
+    }
+    function ccaaHTML(k, name, ccaa, ccaaName) {
+      const sibs = [];
+      P.code.forEach((c, i) => { if (i !== k && ccaa && ccaaOf(i) === ccaa) sibs.push([String(c), P.name[i]]); });
+      if (!sibs.length) return ccaaName && U.norm(ccaaName) !== U.norm(name) ? `<div class="cv-epithet">${U.esc(ccaaName)}</div>` : ""; // not «La Rioja / La Rioja»
+      return `<div class="pv-ccaa-row"><button type="button" class="cv-epithet pv-ccaa" data-pv-ccaa="${U.esc(ccaa)}" aria-pressed="false" ` +
+        `title="${U.esc(`Iluminar y encuadrar las ${sibs.length + 1} provincias de ${ccaaName}`)}">${U.esc(ccaaName)}<span class="pv-ccaa-go" aria-hidden="true">🗺️</span></button>` +
+        `<span class="pv-sibs" role="group" aria-label="${U.esc("Otras provincias de " + ccaaName)}">` +
+        sibs.map(([c, n]) => `<button type="button" class="pv-sib" data-pv-prov="${U.esc(c)}" title="${U.esc("Ficha de la taifa de " + n)}">${U.esc(n)}</button>`).join("") + `</span></div>`;
+    }
 
     // R1-fichas-1: on a phone the tap that opens the sheet also clicks whatever button the sheet put under the finger
     let openedAt = 0;
@@ -104,28 +245,44 @@
       const better = betterOf("vaciada"), chgCls = !chg || !better ? "neu" : (chg > 0) === (better === "up") ? "good" : "bad";
       const chgT = chg > 0 ? "crece desde 2001" : chg < 0 ? "mengua desde 2001" : "igual que en 2001";
       const chgHTML = chg == null ? "" : `<span><span class="pv-arrow ${chgCls}" title="${chgT}" aria-label="${chgT}">${chg > 0 ? "▲" : chg < 0 ? "▼" : "＝"}</span> ${chg > 0 ? "+" : ""}${U.esc(U.fmt(chg, "%"))} desde 2001</span>`;
+      const lensOn = S.lens && S.lens.key, indSrc = [];
       const inds = INDICATORS.filter(([f]) => P[f]).map(([f, lens, lab, unit]) => {
-        const x = val(f), r = rankOf(f, x, 1), s = statOf(f), fd = (DATA.exP.fields || {})[f] || {};
-        return `<div class="pv-ind" title="${U.esc((fd.label || lab) + (fd.source ? " · " + fd.source : ""))}"><small>${U.esc(lab)}</small>` +
-          `<b>${U.esc(U.fmt(x, unit))}</b><span class="pv-rank">${r ? `#${r.r} de ${r.n}` : "sin dato"} ${arrowHTML(x, s.med, lens)}</span></div>`;
+        const x = val(f), r = rankOf(f, x, 1), fd = (DATA.exP.fields || {})[f] || {};
+        indSrc.push([/^.[a-zà-ÿ]/.test(lab) ? lab.charAt(0).toLowerCase() + lab.slice(1) : lab, fd.source]); // «paro (EPA)», «PIB per cápita»
+        return `<div class="pv-ind${lens === lensOn ? " pv-on" : ""}" data-lens="${lens}" title="${U.esc((fd.label || lab) + (fd.source ? " · " + fd.source : ""))}"><small>${U.esc(lab)}</small>` +
+          `<b>${U.esc(U.fmt(x, unit))}</b><span class="pv-rank">${r ? `#${r.r} de ${r.n}` : "sin dato"}</span>${esHTML(x, spainOf(f), lens, unit)}</div>`;
       }).join("");
-      const gv = GVA.map(([f, lab, col]) => [val(f), lab, col]).filter(([v]) => v != null && v > 0);
+      shownLens = S.lens;
+      const gv = GVA.map(([f, lab, col]) => [val(f), lab, col, f]).filter(([v]) => v != null && v > 0);
+      const emp = val("empTot");
       const gvaHTML = gv.length ? `<div class="pv-gva" role="img" aria-label="VAB por sector">` +
-        gv.map(([v, lab, col]) => `<span style="flex:${v};background:${col}" title="${U.esc(lab)}: ${pct1(v)}"></span>`).join("") + `</div>` +
-        `<div class="pv-gva-key">${gv.map(([v, lab, col]) => `<span><i style="background:${col}"></i>${U.esc(lab)} <b>${pct1(v)}</b></span>`).join("")}</div>` : "";
-      const cities = (DATA.cities || []).filter((c) => String(c.prov) === code).sort((a, b) => (b.pop || 0) - (a.pop || 0)).slice(0, 5);
-      const citiesHTML = cities.map((c) => `<button type="button" class="badge" data-pv-city="${U.esc(c.id)}"><span class="bi">🏰</span>` +
-        `<span><b>${U.esc(c.name)}</b><small>${U.fmt(c.pop)} habitantes · Ver ciudad →</small></span></button>`).join("");
+        gv.map(([v, lab, col]) => `<span style="flex:${v};background:${col}" title="${U.esc(lab)}: ${pct1(v)}"></span>`).join("") + `</div>` + gvaRowsHTML(gv) +
+        `<div class="note">De mayor a menor. La raya clara marca la cuota de España (sumando el VAB de las ${P.gva ? P.gva.filter((g) => g > 0).length : 52} provincias); ×N, cuántas veces la de España, cuando la pasa en un 25 % o más.</div>` : "";
+      const yHTML = yieldsHTML(code, name);
+      const townHTML = townsHTML(code);
       const memeHTML = medalsHTML(val);
+      // R3-provincia-1: the foot, one line per block with its source and year (explorer_provs.fields), and the Almanaque
+      const memeSrc = MEMES.filter(([, ph]) => memeHTML.indexOf("en " + U.esc(ph)) >= 0).map(([f, ph]) => [ph, fsrc(f)]);
+      const foot = [
+        ["Cabecera", srcLine([["habitantes", fsrc("pop")], ["variación desde 2001", fsrc("popChange")]].concat(memeSrc))],
+        ["Indicadores", srcLine(indSrc)],
+        ["Rendimientos", yHTML ? "notas de 0 a 12 de cada casilla, hechas con las fuentes de todo el mapa (cómo, en el Almanaque › Rendimientos)" : ""],
+        ["De qué vive", gvaHTML ? srcLine([["VAB por sector", fsrc("gvaSh_pub") || fsrc("gva")]].concat(emp != null ? [["ocupados", fsrc("empTot")]] : [])) : ""],
+        ["Ciudades y pueblos", townHTML ? srcLine([["habitantes", townSrc()]]) : ""],
+      ].filter((r) => r[1]);
 
-      el.innerHTML = `<button class="btn-x cv-x" type="button" data-pv-close aria-label="Cerrar">×</button><div class="pv" data-prov="${U.esc(code)}"><div class="cv-hero">` +
-        `<div class="pv-kicker">📜 Ficha de la taifa</div><div class="cv-name">${U.esc(name)}</div>` +
-        (ccaaName && U.norm(ccaaName) !== U.norm(name) ? `<div class="cv-epithet">${U.esc(ccaaName)}</div>` : "") + // not «La Rioja / La Rioja»
-        `<div class="cv-meta"><span><b>${U.fmt(pop)}</b> habitantes</span>${pr ? `<span>#${pr.r} de ${pr.n} en población</span>` : ""}${chgHTML}</div>` +
+      el.innerHTML = `<button class="btn-x cv-x" type="button" data-pv-close aria-label="Cerrar">×</button><div class="pv" data-prov="${U.esc(code)}">` +
+        `<div class="pv-mini" aria-hidden="true"><div class="pv-mini-in"><b class="pv-mini-name">${U.esc(name)}</b><span class="pv-mini-pop">${U.fmt(pop)} hab${pr ? ` · #${pr.r} de ${pr.n}` : ""}</span></div></div>` +
+        `<div class="cv-hero"><div class="pv-kicker">📜 Ficha de la taifa</div><div class="cv-name">${U.esc(name)}</div>` + ccaaHTML(k, name, ccaa, ccaaName) +
+        `<div class="cv-meta"><span><b>${U.fmt(pop)}</b> habitantes</span>${pr ? `<span>#${pr.r} de ${pr.n}<span class="pv-inpop"> en población</span></span>` : ""}${chgHTML}</div>` +
         memeHTML + `<div class="cv-actions"><button class="btn btn-gold" type="button" data-pv-fly>🗺️ Ver la taifa en el mapa</button></div></div>` +
-        (inds ? `<div class="cv-sec"><h3>Indicadores</h3><div class="pv-ind-grid">${inds}</div><div class="note">#1 = el valor más alto de las ${statOf("pop").n} provincias. ▲▼ frente a la mediana de España.</div></div>` : "") +
-        (gvaHTML ? `<div class="cv-sec"><h3>De qué vive (VAB por sector)</h3>${gvaHTML}</div>` : "") +
-        (citiesHTML ? `<div class="cv-sec"><h3>Ciudades principales</h3><div class="badge-row">${citiesHTML}</div></div>` : "") + `</div>`;
+        (inds ? `<div class="cv-sec"><h3>Indicadores</h3><div class="pv-ind-grid">${inds}</div><div class="note">#1 = el valor más alto de las ${statOf("pop").n} provincias. ` +
+          `España: media de las ${statOf("pop").n} provincias ponderada por población (la densidad, por superficie); en renta y paro, la misma cifra que en la ficha de ciudad.</div></div>` : "") +
+        (yHTML ? `<div class="cv-sec">${yHTML}</div>` : "") +
+        (gvaHTML ? `<div class="cv-sec"><h3 class="pv-h3">De qué vive (VAB por sector)${emp != null ? `<span class="pv-emp">${U.fmt(emp)} ocupados</span>` : ""}</h3>${gvaHTML}</div>` : "") +
+        (townHTML ? `<div class="cv-sec" data-pv-sec="towns">${townHTML}</div>` : "") +
+        `<div class="cv-sec pv-foot"><h3>Fuentes</h3>${foot.length ? `<ul class="pv-src">${foot.map(([b, t]) => `<li><b>${b}:</b> ${t}.</li>`).join("")}</ul>` : ""}` +
+        `<button type="button" class="cv-more" data-pv-alm="fuentes">Fuentes y método →</button></div></div>`;
       el.hidden = false;
       el.scrollTop = 0;
       openedAt = performance.now();
@@ -134,17 +291,12 @@
       S.provId = code;
       if (U.isMobile()) A.closeSheets();
       el.querySelector("[data-pv-close]").addEventListener("click", (e) => { if (!ghost(e)) A.closeCity(); });
-      el.querySelectorAll("[data-pv-city]").forEach((b) => b.addEventListener("click", (e) => { if (!ghost(e)) A.openCity(b.dataset.pvCity); }));
       const provList = A.provHexList(code);
       el.querySelector("[data-pv-fly]").addEventListener("click", (e) => {
         if (ghost(e)) return;
-        if (A.fichaCam) A.fichaCam.forget();
-        // phone portrait: lower the sheet to its tab (the province stays open and in the link); without tabs, as before.
-        // Phone landscape: the sheet is a side column (style.css), as on a desktop
-        if (U.isMobile() && !window.matchMedia("(max-height: 500px) and (min-aspect-ratio: 1/1)").matches) { if (A.sheetLevel) A.sheetLevel("cityView", "peek"); else A.closeCity(true); }
-        M.setHighlight(provList, false, { veil: true });
-        A.flyToList(provList);
-        A.userMoved = true;
+        const cb = el.querySelector("[data-pv-ccaa]");
+        if (cb) cb.setAttribute("aria-pressed", "false");
+        flyLit(provList);
       });
       A.updateFitRect();
       // the province lit under a veil (R1-fichas-4). Arriving by link, search or on a phone: frame it in the free area;
@@ -158,6 +310,81 @@
         return true;
       });
     }
+
+    /** the sheet's own «fly» buttons (the taifa, its community): lit under the veil and framed, as the user's own move */
+    function flyLit(list) {
+      if (!list.length) return;
+      if (A.fichaCam) A.fichaCam.forget();
+      // phone portrait: lower the sheet to its tab (the province stays open and in the link); without tabs, as before.
+      // Phone landscape: the sheet is a side column (style.css), as on a desktop
+      if (U.isMobile() && !window.matchMedia("(max-height: 500px) and (min-aspect-ratio: 1/1)").matches) { if (A.sheetLevel) A.sheetLevel("cityView", "peek"); else A.closeCity(true); }
+      M.setHighlight(list, false, { veil: true });
+      A.flyToList(list);
+      A.userMoved = true;
+    }
+    const pvBox = () => { const el = $("cityView"); return el.hidden ? null : el.querySelector(".pv"); };
+    // R3-provincia-2/3: the sheet's new buttons, by delegation (the towns block is drawn again when explorer_munis arrives)
+    $("cityView").addEventListener("click", (e) => {
+      const t = e.target.closest && e.target.closest("[data-pv-city], [data-pv-muni], [data-pv-ex], [data-pv-alm], [data-pv-ccaa], [data-pv-prov]");
+      const box = pvBox();
+      if (!t || !box || !box.contains(t) || ghost(e)) return;
+      const ds = t.dataset;
+      if (ds.pvCity) { A.openCity(ds.pvCity); return; }
+      if (ds.pvMuni) { flyPin(ds.pvMuni, ds.pvName || "", ds.pvHex === "" ? -1 : +ds.pvHex); return; }
+      if (t.hasAttribute("data-pv-ex")) { showTowns(box.dataset.prov); return; }
+      if (ds.pvAlm) { if (A.openAlmanac) A.openAlmanac(ds.pvAlm); else if (A.openModal) A.openModal(); return; }
+      if (ds.pvProv) {
+        // the sheet is drawn anew: the focus would fall to the page's body; it goes to the new sheet's sister provinces
+        A.openProvince(ds.pvProv);
+        const v = $("cityView"), nb = v.querySelector(".pv .pv-sib") || v.querySelector("[data-pv-close]");
+        if (nb && document.activeElement === document.body) nb.focus({ preventScroll: true });
+        return;
+      }
+      if (ds.pvCcaa) {
+        // the community lit and framed; the same button again: back to the taifa
+        const on = t.getAttribute("aria-pressed") !== "true";
+        t.setAttribute("aria-pressed", String(on));
+        flyLit(on ? ccaaHexes(ds.pvCcaa) : A.provHexList(box.dataset.prov));
+      }
+    });
+    // R3-provincia-1: a compact bar (name, inhabitants and place: 52 px on a desktop, the 44 px handle on a phone) as soon
+    // as the name has gone under it, so that the sheet is never left without a title
+    /** the compact bar: the name wins room (the inhabitants go first, then the name shrinks), as in the city's */
+    function fitMini(mi) {
+      const nm = mi.querySelector(".pv-mini-name");
+      mi.classList.remove("no-pop", "sm-name");
+      // in fractional pixels: scrollWidth rounds (ui/city.js)
+      const r = document.createRange(); r.selectNodeContents(nm);
+      ["no-pop", "sm-name"].forEach((k) => { if (r.getBoundingClientRect().width > nm.getBoundingClientRect().width + 0.05) mi.classList.add(k); });
+    }
+    let scrollRaf = 0;
+    $("cityView").addEventListener("scroll", () => {
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = 0;
+        const box = pvBox(), name = box && box.querySelector(".cv-hero .cv-name"), mi = box && box.querySelector(".pv-mini-in");
+        if (!name || !mi) return;
+        const was = box.classList.contains("pv-compact");
+        box.classList.toggle("pv-compact", name.getBoundingClientRect().bottom - mi.getBoundingClientRect().top <= mi.offsetHeight + 1);
+        if (!was && box.classList.contains("pv-compact")) fitMini(mi); // the web fonts are in by now
+      });
+    }, { passive: true });
+    // R3-provincia-1: the row of the active lens stands out, also when the lens changes with the sheet open (every lens
+    // change redraws the map, which emits "view": the same watch as the advisors' chips)
+    let shownLens = null;
+    if (M.on) M.on("view", () => {
+      if (S.lens === shownLens) return;
+      shownLens = S.lens;
+      const box = pvBox();
+      if (box) box.querySelectorAll(".pv-ind[data-lens]").forEach((r) => r.classList.toggle("pv-on", !!S.lens && r.dataset.lens === S.lens.key));
+    });
+    // explorer_munis may arrive after the sheet opened (ui/app.js: «taifas:munis»): its towns replace the cities
+    document.addEventListener("taifas:munis", () => {
+      const box = pvBox(), sec = box && box.querySelector('[data-pv-sec="towns"]');
+      if (!box) return;
+      const html = townsHTML(box.dataset.prov);
+      if (sec && html) sec.innerHTML = html;
+    });
 
     return { openProvince };
   };

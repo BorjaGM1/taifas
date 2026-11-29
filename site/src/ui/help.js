@@ -103,7 +103,8 @@
       const ba = $("btnAlmanac");
       if (ba) ba.addEventListener("click", () => openAlmanac());
       $("modal").addEventListener("click", (e) => { if (e.target === $("modal")) closeModal(); });
-      $("aboutBody").addEventListener("click", (e) => { if (e.target.closest("#btnShare")) copyLink(); });
+      $("aboutBody").addEventListener("click", (e) => { if (e.target.closest("#btnShareHelp")) copyLink(); });
+      $("aboutBody").addEventListener("click", (e) => { if (e.target.closest("[data-eggs-reset]")) forgetEggs(); });
       $("aboutBody").addEventListener("click", onAlmanacClick);
       $("aboutBody").addEventListener("keydown", onTabKey);
       $("modal").addEventListener("keydown", (e) => {
@@ -127,6 +128,7 @@
       let url = "", framed = true;
       try { url = A.shareURL ? A.shareURL() : location.href; } catch (e) { url = location.href; }
       try { framed = window.top !== window; } catch (e) { /* cross-origin parent: framed */ }
+      if (framed && url.indexOf("#") > 0) url = url.slice(url.indexOf("#")); // the frame's own address opens nothing for anyone else
       const show = (msg) => { field.value = url; note.textContent = msg; out.hidden = false; field.focus(); field.select(); };
       const legacy = () => { try { show(""); return document.execCommand("copy"); } catch (e) { return false; } };
       // the note sits under the field (a toast would hide behind the modal)
@@ -160,12 +162,12 @@
       const rank = np ? `«#3 de ${U.fmt(np)}» es su puesto entre las ${U.fmt(np)} provincias` : "«#3» es su puesto entre las provincias";
       const read = (tc ? [
         `<b>Lentes</b> (🔍 abajo): recolorean las casillas con un dato real: renta, siesta, bares… La leyenda da la escala; el rayado gris es «sin dato».`,
-        `<b>Casillas</b>: toca una y el Inspector dice su municipio, su terreno y sus ocho rendimientos (🌾 Comida, 💰 Oro…).`,
+        `<b>Casillas</b>: toca una y el Inspector dice su municipio, su terreno y sus ocho rendimientos (Comida, Oro…).`,
         `<b>Ciudades y taifas</b>: toca una ciudad para abrir su ficha; desde el Inspector, «📜 Ficha de la taifa» abre la de su provincia. Allí ${rank}: el #1 tiene el valor más alto, y ▲▼ la comparan con la mediana de España.`,
         `<b>Consejo y Explorar</b>: los asesores comentan el reino (sus avisos te llevan allí); el Explorador cruza dos datos con tabla y gráfico.`,
       ] : [
         `<b>Lentes</b> (a la izquierda, o la tecla L): recolorean las casillas con un dato real: renta, siesta, bares… La leyenda da la escala y el histograma; el rayado gris es «sin dato».`,
-        `<b>Casillas</b>: el catalejo junto al cursor dice el municipio, el terreno y qué hará el clic; el Inspector, los ocho rendimientos (🌾 Comida, 💰 Oro…).`,
+        `<b>Casillas</b>: el catalejo junto al cursor dice el municipio, el terreno y qué hará el clic; el Inspector, los ocho rendimientos (Comida, Oro…).`,
         `<b>Ciudades y taifas</b>: clic en una ciudad para abrir su ficha; en cualquier otra casilla, la de su taifa (la provincia). Allí ${rank}: el #1 tiene el valor más alto, y ▲▼ la comparan con la mediana de España.`,
         `<b>Asesores y Explorador</b>: los asesores comentan el reino (sus avisos te llevan allí); el Explorador 📊 cruza dos datos con tabla y gráfico.`,
       ]).map((t) => `<li>${t}</li>`).join("");
@@ -180,10 +182,34 @@
         (short ? cheatHtml + readHtml : readHtml + cheatHtml) +
         `<p class="hp-alm"><button class="btn btn-small btn-gold" type="button" data-alm>📜 Almanaque del Reino</button>` +
         `<span>Cómo se hizo, rendimientos, lentes, recursos, maravillas y fuentes, por secciones.</span></p>` +
-        `<div class="share-row"><button class="btn btn-small btn-gold" id="btnShare" type="button">🔗 Copiar enlace del reino</button>` +
+        `<div class="share-row"><button class="btn btn-small btn-gold" id="btnShareHelp" type="button">🔗 Copiar enlace del reino</button>` +
         `<span class="muted">Guarda la lente, la ciudad abierta y lo que estás mirando.</span>` +
         `<div id="shareOut" class="share-out" hidden><input id="shareField" type="text" readonly aria-label="Enlace del reino" spellcheck="false"><small id="shareNote"></small></div></div>` +
-        `</div>`;
+        eggsHtml() + `</div>`;
+    }
+    /** «Cuaderno de hallazgos»: the secrets of ui/eggs.js (A.eggs), a riddle each, crossed out with its name once found.
+     * Without A.eggs the section is not drawn */
+    function eggsHtml(forgot) {
+      const E = A.eggs;
+      if (!E || typeof E.list !== "function") return "";
+      const list = E.list(), n = list.filter((e) => e.found).length;
+      const items = list.map((e) => `<li class="hp-egg${e.found ? " on" : ""}">` + (e.found ? `<s>${U.esc(e.hint)}</s> <b class="hp-egg-name">${U.esc(e.name)}</b>` : U.esc(e.hint)) +
+        (e.keyboard ? ` <span class="hp-egg-kbd">con teclado</span>` : "") + `</li>`).join("");
+      return `<section class="hp-eggs" id="hpEggs" aria-labelledby="hpEggsTitle"><h3 id="hpEggsTitle">Cuaderno de hallazgos</h3>` +
+        `<p class="hp-eggs-n" aria-live="polite">Has encontrado <b>${U.fmt(n)}</b> de <b>${U.fmt(list.length)}</b> secretos del reino.` +
+        (forgot ? ` Olvidado todo: el reino vuelve a guardarlos.` : n === list.length ? ` Todos: el cronista se quita el sombrero.` : ` Cada uno, con su acertijo:`) + `</p>` +
+        `<ul class="hp-eggs-list">${items}</ul>` +
+        `<p class="hp-eggs-foot"><button class="btn btn-small" type="button" data-eggs-reset>Olvidarlo todo</button>` +
+        `<span class="muted">Borra lo encontrado en este navegador.</span></p></section>`;
+    }
+    function forgetEggs() {
+      if (!A.eggs || typeof A.eggs.reset !== "function") return;
+      A.eggs.reset();
+      const sec = $("hpEggs");
+      if (!sec) return;
+      sec.outerHTML = eggsHtml(true);
+      const b = document.querySelector("#hpEggs [data-eggs-reset]");
+      if (b) b.focus({ preventScroll: true });
     }
 
     // ---------------------------------------------------------------- Almanaque del Reino

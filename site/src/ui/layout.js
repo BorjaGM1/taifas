@@ -17,18 +17,22 @@
       document.body.classList.toggle("sheet-peek", bottomSheets() && SHEETS.some((id) => levels[id] === "peek" && isOpen($(id))));
       const tb = $("topbar").getBoundingClientRect();
       if (U.isMobile()) {
-        let bottom = H - 70, left = 8, right = W - 8;
+        // R3-navegacion-2, phone landscape: the bottom bar is a compact dock floating over the sea in the bottom right corner and
+        // the legend stands in the top left corner, over the Atlantic (r3-navegacion.css): neither takes height or a column
+        const land = !bottomSheets();
+        let bottom = land ? H - 8 : H - 70, left = 8, right = W - 8;
         // portrait: legend and sheets take the bottom; landscape: they are side columns and take their width
         const reserve = (r) => {
           if (W <= H || r.width > W * 0.6) bottom = Math.min(bottom, r.top);
           else if (r.left >= W / 2) right = Math.min(right, r.left - 8);
           else left = Math.max(left, r.right + 8);
         };
-        if (shown($("legend"))) reserve($("legend").getBoundingClientRect());
+        if (!land && shown($("legend"))) reserve($("legend").getBoundingClientRect());
         // only a sheet that is actually on screen covers the map
         const sheet = Array.from(document.querySelectorAll(".sheet.open, .city-view:not([hidden])")).find(shown);
         if (sheet) reserve(sheet.getBoundingClientRect());
         if (!$("explorer").hidden) bottom = Math.min(bottom, $("explorer").getBoundingClientRect().top);
+        if (land && !sheet && shown($("legend"))) left = clearLegend(left, right, tb.bottom, bottom, $("legend").getBoundingClientRect());
         M._fitRect = { x: left, y: tb.bottom, w: Math.max(120, right - left), h: Math.max(120, bottom - tb.bottom), sheet: !!sheet || !$("explorer").hidden };
       } else {
         // reserve the side columns the panels really take; a collapsed panel gives its width back
@@ -48,8 +52,29 @@
         M._fitRect = { x, y: tb.bottom, w, h: Math.max(160, bottom - tb.bottom),
           sheet: shown(cv) || !$("explorer").hidden || advOpen };
       }
+      A.freeRect = M._fitRect; // the free area as the layout last worked it out (app.js, settleFonts)
       fitLensPanel();
       if (A.placeToast) A.placeToast();
+    }
+    /** phone landscape: the legend stands over the Atlantic, west of Galicia. On a narrower phone (667 px) Galicia and its labels
+     * would go under it: the free area then starts further right, just enough (Spain keeps its height while there is width) */
+    function clearLegend(left, right, top, bottom, lg) {
+      const d = M.data && M.data();
+      if (!d || !d.n || !d.X) return left;
+      const bb = d.bbox, w = right - left, h = bottom - top;
+      const s = Math.min(w / (bb[2] - bb[0]), h / (bb[3] - bb[1])) * 0.96;
+      const ox = left + w / 2 - ((bb[0] + bb[2]) / 2) * s, oy = top + h / 2 - ((bb[1] + bb[3]) / 2) * s;
+      const ins = A.DATA && A.DATA.hexes && (A.DATA.hexes.insets || [])[0], box = ins && ins.box; // north-up, the Canarias box
+      let minX = Infinity;
+      for (let i = 0; i < d.n; i++) {
+        const sy = d.Y[i] * s + oy;
+        if (sy < lg.top - 4 || sy > lg.bottom + 12) continue;
+        if (box && d.X[i] >= box[0] && d.X[i] <= box[2] && -d.Y[i] >= box[1] && -d.Y[i] <= box[3]) continue;
+        minX = Math.min(minX, d.X[i] * s + ox);
+      }
+      // 30 px: the town labels west of the coast (Santiago de Compostela)
+      const need = lg.right + 30 - (minX - d.R * s);
+      return need > 0 && isFinite(need) ? left + 2 * need : left;
     }
     function fitLensPanel() {
       const lp = $("lensPanel"), lg = $("legend"), ins = $("inspector"), ex = $("explorer");
@@ -88,6 +113,9 @@
       // desktop: the advisor column narrows the free area; an untouched map is fitted again into what is left,
       // so a link (#a=...) and a click on the avatar give the same view (while loading, no flight: the boot refits after the fonts)
       if (id === "advisorPanel" && !U.isMobile() && !A.userMoved && !(A.fichaCam && A.fichaCam.held())) M.fit($("loading").classList.contains("done"));
+      // phone landscape (R3-navegacion-2): Lentes and Consejo are a right-hand column; an untouched map is fitted into what it
+      // leaves (closing it gives the whole width back: refitAfterSheet). The inspector keeps the hex just touched where it is
+      else if ((id === "advisorPanel" || id === "lensPanel") && U.isMobile() && !bottomSheets() && !A.userMoved && !(A.fichaCam && A.fichaCam.held())) M.fit($("loading").classList.contains("done"));
     }
     function closeSheet(id) {
       if (id === "cityView") return A.closeCity();
@@ -273,6 +301,7 @@
         if (e.key !== "Escape") return;
         // one layer per press, top-most first
         if (!$("modal").hidden) { A.closeModal(); return; }
+        if (A.layersOpen && A.layersOpen()) { A.closeLayers(true); return; } // the «Capas» menu (ui/layers.js)
         if (!$("cityView").hidden) { A.closeCity(); return; }
         if (T.explorer.isOpen()) { closeSheet("explorer"); return; }
         if ($("advisorPanel").classList.contains("open")) { closeSheet("advisorPanel"); return; }

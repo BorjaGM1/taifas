@@ -31,12 +31,18 @@
           if (!ls.length || (tabbed && tabOf(ls[0]) !== t) || (!tabbed && t !== TABS[0][0])) return;
           html += `<div class="lens-group"${tabbed ? " hidden" : ""}>${U.esc(label)}</div>`;
           ls.forEach((l) => {
-            html += `<button type="button" class="lens-item" data-k="${U.esc(l.key)}" title="${U.esc(l.desc || "")}"><span class="lens-swatch" style="background:${swatchCSS(l)}"></span><span>${U.esc(l.label)}</span></button>`;
+            // its emoji before the name (several lenses share a palette) and, when the figure is coarser than a town, how coarse
+            const g = U.GRAIN && U.GRAIN[l.level];
+            html += `<button type="button" class="lens-item" data-k="${U.esc(l.key)}" title="${U.esc(l.desc || "")}"><span class="lens-swatch" style="background:${swatchCSS(l)}"></span>` +
+              (l.icon ? `<span class="lens-ico" aria-hidden="true">${U.esc(l.icon)}</span>` : "") + `<span>${U.esc(l.label)}</span>` +
+              (g ? `<abbr class="lens-grain" title="Dato ${U.esc(g[1])}">${U.esc(g[0])}</abbr>` : "") + `</button>`;
           });
         });
         if (tabbed) html += "</div>";
       });
       $("lensList").innerHTML = html;
+      // the whole list is one Tab stop (the lens on show); ↑ ↓, Inicio and Fin walk it, Intro or Espacio paints
+      if (U.rove) rove = U.rove($("lensList"), ".lens-item", { ends: true, current: () => $("lensList").querySelector(".lens-item.on") });
       if (tabbed) {
         const tabs = document.createElement("div");
         tabs.className = "lens-tabs";
@@ -86,6 +92,7 @@
     const TABS = [["serio", "En serio"], ["meme", "Medio en broma"]];
     const tabOf = (l) => (l && l.group === "meme" ? "meme" : "serio");
     let tabbed = false;
+    let rove = null; // U.rove's sync for the list
     /** show one tab's lenses (S.lensTab); `fromUser`: a tab click starts at the top of its list */
     function showTab(t, fromUser) {
       if (!tabbed) return;
@@ -97,6 +104,7 @@
         b.tabIndex = on ? 0 : -1;
       });
       document.querySelectorAll("#lensList .lens-pane").forEach((p) => { p.hidden = p.dataset.tab !== t; });
+      if (rove) rove(); // the other tab: its lens on show, or its first one, takes the list's Tab stop
       if (changed && fromUser) $("lensList").scrollTop = 0;
       updateFade();
     }
@@ -119,6 +127,7 @@
       U.lsSet("lens", l.key);
       document.querySelectorAll(".lens-item").forEach((b) => b.classList.toggle("on", b.dataset.k === l.key));
       showTab(tabOf(l));
+      if (rove) rove($("lensList").querySelector(".lens-item.on"));
       const sc = scaleFor(l);
       M.setLens(sc ? l : null, sc, sc ? cols[l.field] : null);
       A.renderLegend();

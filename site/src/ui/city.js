@@ -6,6 +6,9 @@
   (T.ui = T.ui || {}).city = function (A) {
     const { S, provNames, cityById, wonderById } = A;
     const D = () => A.DATA || {};
+    // R3-navegacion-5: explorer_munis.json still on its way (app.js): what is read from it waits («…»), never a provisional
+    // rank from another source nor a «sin dato» for a figure that is coming
+    const waiting = () => !D().exM && !!(A.munisPending && A.munisPending());
 
     // ---- columns of explorer_munis (by INE code of 5 digits) and explorer_provs (2 digits), and their sources
     const idx = { m: null, p: null };
@@ -41,7 +44,7 @@
     const pct = (v) => (v * 100).toFixed(1).replace(".", ",") + " %";
     const signed = (v, unit) => (v > 0 ? "+" : "") + U.fmt(v, unit);
     // bars per 10,000: the explorer's figure (the one the yields and the lens show), else the count over the population
-    const barsPer10k = (c) => { const v = mv(c, "barsPer10k"); return v != null ? v : c.stats && c.stats.bars != null && c.pop ? (c.stats.bars / c.pop) * 1e4 : null; };
+    const barsPer10k = (c) => { const v = mv(c, "barsPer10k"); return v != null ? v : !waiting() && c.stats && c.stats.bars != null && c.pop ? (c.stats.bars / c.pop) * 1e4 : null; };
     /** the epithet's figures in Alegreya Sans (IM Fell's old-style 0 reads as an «o»): escaped piece by piece */
     const numSpans = (s) => String(s).split(/(\d+(?:[.,]\d+)*)/).map((p, i) => (i % 2 ? `<span class="num">${U.esc(p)}</span>` : U.esc(p))).join("");
 
@@ -82,6 +85,7 @@
     function sealsHTML(c) {
       return `<div class="cv-seals cv-medals" aria-label="Puesto entre las ciudades del mapa">` + SEALS.map((r) => {
         const p = place(r, c.id);
+        if (!p && waiting() && (r.ex || r.get === barsPer10k)) return `<div class="seal s-none" title="${U.esc(r.label)}: llegando los datos de los municipios…"><span class="seal-sh"><b>…</b></span><span class="seal-l">${U.esc(r.label)}</span></div>`;
         if (!p) return `<div class="seal s-none" title="${U.esc(r.label)}: sin dato"><span class="seal-sh"><b>—</b></span><span class="seal-l">${U.esc(r.label)}</span></div>`;
         const m = p.k <= 10 ? "gold" : p.k <= 50 ? "silver" : "bronze", bottom = p.k > p.n * 0.9;
         const note = bottom ? (r.lowNeg ? (p.v < 0 ? r.lowNeg : "") : r.low || "") : "";
@@ -336,7 +340,7 @@
       const max = COLS.map(([, g]) => Math.max(1e-9, ...rows.map((x) => Math.abs(g(x) || 0))));
       const cell = (x, [, g, unit], k) => {
         const v = g(x);
-        if (v == null) return `<span class="cv-sim-c"><i>—</i></span>`;
+        if (v == null) return `<span class="cv-sim-c"><i>${k >= 2 && waiting() ? "…" : "—"}</i></span>`;
         return `<span class="cv-sim-c"><i>${U.esc(k === 2 ? signed(v, unit) : U.fmt(v, unit))}</i><span class="cv-bar${v < 0 ? " neg" : ""}" style="width:${((Math.abs(v) / max[k]) * 100).toFixed(1)}%"></span></span>`;
       };
       const row = (x) => {
@@ -502,10 +506,12 @@
       }
     });
 
-    function openCity(id) {
+    /** again = true: the same sheet drawn anew where it is (explorer_munis.json has landed), no camera move, same scroll */
+    function openCity(id, again) {
       const c = cityById.get(id);
       if (!c) return;
-      const auto = fichaCam.open("c", id);
+      again = again === true && S.cityId === id && !$("cityView").hidden;
+      const auto = again ? false : fichaCam.open("c", id), keepTop = again ? $("cityView").scrollTop : 0;
       S.cityId = id;
       S.provId = null;
       const el = $("cityView");
@@ -549,13 +555,14 @@
         sec("parecidas", similarHTML(c)) +
         `<div class="cv-foot"><button type="button" class="cv-more" data-cv-help="fuentes">Fuentes y método →</button></div></div>`;
       el.hidden = false;
-      el.scrollTop = 0;
+      el.scrollTop = keepTop;
       el.classList.remove("cv-compact");
       goKey = null;
       fitMini();
-      openedAt = performance.now();
+      if (again) { if (!scrollRaf) scrollRaf = requestAnimationFrame(onSheetScroll); } // the compact bar, if it was scrolled
+      else openedAt = performance.now();
       document.body.classList.add("city-open");
-      if (U.isMobile()) A.closeSheets();
+      if (U.isMobile() && !again) A.closeSheets();
       el.querySelector("[data-cv-close]").addEventListener("click", (e) => { if (!ghost(e)) closeCity(); });
       const flyBtn = el.querySelector("[data-cv-fly]");
       flyBtn.addEventListener("click", (e) => {
@@ -572,6 +579,7 @@
         flyLabel(flyBtn);
       });
       A.updateFitRect();
+      if (again) { flyLabel(flyBtn); return; }
       // the municipality lit under a veil; far away (radius < 14 px), fly to its hexes in the free area; close, pan only
       // if it went under the sheet
       const list = muniList(c);
@@ -586,6 +594,17 @@
     }
     /** close the sheet (city or province) and leave the map clean: no highlight, no pinned hex, and the view from before
      * the sheet if nobody moved the map since. keep = true: only hide it (the sheet's own «fly» buttons on a phone) */
+    // R3-navegacion-5: explorer_munis.json comes after the first paint. When it lands («taifas:munis», app.js) the rankings and
+    // the averages read from it are worked out again, and an open city sheet is drawn anew with them. If it never comes
+    // («taifas:munis-missing»), the same: what waited («…») gives way to the fallbacks (the bars counted in OSM) or «sin dato»
+    const munisSettled = () => {
+      idx.m = null;
+      tables.clear();
+      Object.keys(esM).forEach((f) => delete esM[f]);
+      if (S.cityId && !$("cityView").hidden) openCity(S.cityId, true);
+    };
+    document.addEventListener("taifas:munis", munisSettled);
+    document.addEventListener("taifas:munis-missing", munisSettled);
     function closeCity(keep) {
       const el = $("cityView"), was = !el.hidden, c = cam;
       cam = null;

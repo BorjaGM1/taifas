@@ -46,6 +46,9 @@ Everything user-facing is in **Spanish (Spain)**.
 Each `point` item is `[lon, lat, name, ...extra values in the order of "fields" after name]`.
 Keep numbers rounded sensibly (≤4 significant decimals). Also write `work/out/<agent>.md`: a short
 human report (fields, coverage counts, what failed).
+Round 3 adds two such files: `work/out/censo.json` (`scripts/socio/censo.py`; fields `pop15`, `eduHigherN`, `eduHigher`,
+`pop1664` per municipality and province, source `ine_censo`) and `work/out/ways.json` (`scripts/geo/ways.py`; keys
+`roads`, `rail`, `ave` as in geo.json, plus `counts`, `checks` and the sources `ne_roads`, `ne_railroads`, `renfe_gtfs`).
 
 ## Geo module (owned by agent `geo`)
 
@@ -93,15 +96,34 @@ All coordinates are projected metres (post-inset), y north-up (the frontend flip
   referenced by `lenses.json` exists in `cols`; today: `pop dens income unemp gdpPc age65 foreign tertiary lifeExp
   precipYear tmaxJul tminJan hotDays frostDays sunHours quakes fireHa barsPer10k barChurch roundabouts100 mercadonaKm
   popChange guiri windTurbines castles churchesPer10k bars churches gini ageMean hhSingle youthVsOld military
-  lidlVsMercKm motherAge popChange21`. `q`, `r`: axial lattice coordinates from `work/out/grid.json` ((0, 0) = Puerta
+  lidlVsMercKm motherAge popChange21 eduHigher unempRegPct`. `eduHigher` = % of the residents aged 15+ with higher
+  education (Censo anual de población) and `unempRegPct` = SEPE registered unemployed per 100 residents aged 16-64: both
+  ratios of the municipal counts spread by area, counting only the municipalities with a published figure (above and
+  below the line); no provincial figure is ever spread as municipal. `q`, `r`: axial lattice coordinates from `work/out/grid.json` ((0, 0) = Puerta
   del Sol; Canarias already shifted into its box); `inset` 1 = a Canarias hex. `resourceRules` = `meta.resourceRules`.
   **Hex id = index in `cols` (and in grid.json), never renumbered**: an id always means the same (q, r); see "Frozen ids".
+  `resourceRules` (and `meta.resourceRules`) are listed **in priority order**: a hex shows one resource, the first rule
+  that matches (`nuclear`, `aeropuerto`, `puerto`, `vino`, `jamón`, `mina`, `eólica`, `solar`, `naranjas`, `aceite`,
+  `pesca`, `castillo`); `meta.resourceCounts` counts that one resource per hex.
 - `geo.json`: `{"neighbors":[{"name":"Portugal","label":"Aquí hay dragones","rings":[[[x,y],...]]}],
   "rivers":[{"name":"Ebro","lines":[[[x,y],...]]}],
   "seaLabels":[{"text":"Mar Mediterráneo","x":..,"y":..}], "provLabels":[{"prov":"28","name":"Madrid","x":..,"y":..}],
   "insets":[{"id","label","box"}], "frame":[x0,y0,x1,y1],
-  "ccaaLabels":[{"ccaa":"13","name":"Comunidad de Madrid","short":"Madrid","x":..,"y":..,"hex":..}]}` (`frame` = the
+  "ccaaLabels":[{"ccaa":"13","name":"Comunidad de Madrid","short":"Madrid","x":..,"y":..,"hex":..}],
+  "roads":[[12,13,57,...],...], "rail":[[...],...], "ave":[[...],...]}` (`frame` = the
   extent the neighbours are clipped to; `ccaaLabels` = the hex deepest inside each community).
+  `roads`, `rail`, `ave` (round 3, `work/scripts/geo/ways.py` -> `work/out/ways.json`): the road network as **chains of
+  hex ids**, each id a neighbour of the one before (at least two ids per chain). The hex paths of all the features of a
+  layer are merged into one graph, small detours (a corner clipped, two lines one hex apart) are dropped and the graph is
+  cut at its junctions, so two chains of a layer share no edge and a junction hex ends one chain and starts the next.
+  `roads` = Natural Earth 1:10m roads of type Major Highway and Secondary Highway (autovías, autopistas, main national
+  roads); `rail` = every Natural Earth 1:10m railroad; `ave` = the stations of the Renfe GTFS trains AVE, AVLO, AVE
+  Euromed, AVANT and AVANT EXP, joined in a straight line between consecutive stations (the GTFS has no `shapes.txt`; an
+  express hop that skips stations is dropped when the stopping chain is at most 60 % longer, trying the hops with the
+  fewest trains first, so the real track, which carries every train, stays; a straight line that would cross the sea, as
+  Camp de Tarragona-Castelló over the golfo de Sant Jordi, is replaced by the path with the fewest land hexes between the
+  two stations, the one nearest the line). Canarias chains are in its
+  box like every hex. A layer whose download fails is left out (the key does not exist): check before drawing.
 - `cities.json`: array of
   `{"id":"28079","name":"Madrid","prov":"28","provName":"Madrid","ccaa":"13","ccaaName":"Comunidad de Madrid",
     "hex":123,"x":..,"y":..,"pop":3416771,"tier":1,"capital":"estado|ccaa|prov|null",
@@ -130,7 +152,10 @@ All coordinates are projected metres (post-inset), y north-up (the frontend flip
   "scale":"seq|div|log|cat","palette":"heat","unit":"°C","desc":"...","source":"E-OBS v31.0e · ERA5 (2015-2024)",
   "center":0,"better":"up|down|null","level":"hex|muni|prov|ccaa","year":2025|"2015-2024"|null,
   "note":"..."|null,"icon":"😴"}]`
-  (aim for ~20 lenses, at least 8 meme ones). `group:"base"` = the default terrain view. `center` (div scales, and
+  (aim for ~20 lenses, at least 8 meme ones). Round 3 adds two municipal lenses next to their provincial / regional
+  siblings, which stay as they were: `paroRegistrado` («Paro registrado», field `unempRegPct`, SEPE + Censo anual; not the
+  EPA rate of `paro`) and `titulados` («Titulados superiores», field `eduHigher`, Censo anual, ages 15+; `estudios` stays
+  the Eurostat 25-64 figure by community). `group:"base"` = the default terrain view. `center` (div scales, and
   `barIglesia` = 1 on its log scale) = the neutral middle; `better` = legend arrow (more is better / worse, null =
   no verdict). `level` = the finest geography the figure really has: `hex` (computed per hexagon: points, climate grid,
   elevation), `muni` (municipal figures spread over hexagons by area), `prov` / `ccaa` (one value painted on the whole
@@ -149,6 +174,9 @@ All coordinates are projected metres (post-inset), y north-up (the frontend flip
   (≈8 131) / province (52). For munis, `hex` col = hex id holding most of it (for map linking; a city's own hex).
   Besides `code`, `name`, `prov` (munis) / `ccaa` (provs) and `hex`, `cols` has one column per key of `fields`, and each
   field describes itself (`label`, `unit`, `desc`, `source` with its year), so the column names are data, not schema.
+  Round 3 adds `eduHigher` and `unempRegPct` to both tables, under the names of the hexes.json columns (a lens finds its
+  variable by its `field`): per municipality its own figure, per province the census figure of the province and its
+  registered unemployment (sum of the published municipalities) per 100 residents aged 16-64.
 - `meta.json`: `{"title","subtitle","built","sources":[...],"howYields":{...},"resourceRules":{...},
   "resourceCounts":{...},"disclaimers":[...],"jokes":[...],"droppedLenses":[...],"counts":{...},
   "method":{...},"howYieldsParts":{...}}`
@@ -165,6 +193,9 @@ All coordinates are projected metres (post-inset), y north-up (the frontend flip
     ERRORS, which makes it exit with code 1; a 429 (too many requests) is asked again after a pause and, if it
     persists, only logged, like no answer at all (`--no-url-check` skips it; the result goes to
     `work/raw/join/url_check.json`).
+    Round 3 sources (appended at the end of the list): `ine_censo` (Censo anual de población: studies by municipality and
+    population 16-64), `ne_roads`, `ne_railroads` (Natural Earth 1:10m) and `renfe_gtfs` (Renfe GTFS, CC BY 4.0); the
+    three road sources feed `usedFor.also` («Caminos del mapa: …»).
   - `howYields` = one Spanish sentence per yield (+ `escala`); `howYieldsParts` = the same recipes as data:
     `{"food":[{"weight":0.5,"label":"...","source":"CORINE Land Cover 2018","sourceIds":["clc2018"]}, ...], ...}`
     (weights add up to 1 per yield; `sourceIds` are `sources[].id`).
@@ -190,6 +221,9 @@ never renumber the others.
 
 ## Regenerating
 
+Round 3 inputs first, when their sources change (both cached, both optional for the join), from the `work` folder:
+`.venv/bin/python -I scripts/socio/censo.py` (-> `work/out/censo.json`) and `.venv/bin/python -I scripts/geo/ways.py`
+(-> `work/out/ways.json`; `--preview PNG` draws the three layers as a check). Then
 `cd work && .venv/bin/python -I scripts/join/build_site_data.py` (options: `--out DIR` for a test copy,
 `--no-url-check`), then from the app folder `python3 -I work/scripts/join/patch_site_data.py site/data` (thousands
 dot in 4-digit counts). Regenerating must not change any existing key or value: compare with the JSON of git HEAD.

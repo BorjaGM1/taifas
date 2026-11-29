@@ -3,6 +3,7 @@
     ROOT/work/.venv/bin/python -I ROOT/work/scripts/join/build_site_data.py
 
 Inputs : work/out/{grid,munis,muni_hex_weights,geo_layers,socio,economy,culture,climate,osm}.json
+         optional (round 3): work/out/censo.json (scripts/socio/censo.py), work/out/ways.json (scripts/geo/ways.py)
 Outputs: site/data/{hexes,geo,cities,wonders,lenses,advisors,explorer_munis,explorer_provs,meta}.json
 Cache  : work/raw/join/pt2muni.pkl (point -> municipality spatial join, keyed by input mtimes)
 Ids    : work/out/ids.lock.json (published hex, wonder and city ids; the build stops if one disappears or moves)
@@ -192,6 +193,10 @@ econ = load("economy")
 cult = load("culture")
 clim = load("climate")
 osm = load("osm")
+# round 3, optional inputs (a missing file only leaves its new keys out): the Censo anual de población (studies of the 15+,
+# population 16-64; work/scripts/socio/censo.py) and the road network fitted to the grid (work/scripts/geo/ways.py)
+censo = load("censo") if os.path.exists(os.path.join(OUT, "censo.json")) else {"sources": [], "fields": {}, "muni": {}, "prov": {}}
+ways = load("ways") if os.path.exists(os.path.join(OUT, "ways.json")) else {"sources": []}
 SM, SP, SC = socio["muni"], socio["prov"], socio["ccaa"]
 OSM_YEAR = osm["sources"][0]["year"]
 EM, EP, EC, ENAT = econ["muni"], econ["prov"], econ["ccaa"], econ.get("nat", {})
@@ -437,6 +442,14 @@ for c in CODES:
         MT[c]["pop2021"] = POP21[c]
         MT[c]["popChange21"] = (MT[c]["pop"] / POP21[c] - 1) * 100
 log(f"padrón 2021: {len(POP21)} municipios en t29005; popChange21 en {sum(1 for c in CODES if 'popChange21' in MT[c])}/{len(CODES)}")
+# Censo anual (round 3): higher education of the 15+ and population 16-64; registered unemployment (SEPE) per 100 people
+# aged 16-64, only where the SEPE publishes the figure (not in municipalities with fewer than 5 unemployed)
+for c in CODES:
+    MT[c].update({k: v for k, v in (censo["muni"].get(c) or {}).items() if isinstance(v, (int, float))})
+    if MT[c].get("unempReg") is not None and MT[c].get("pop1664"):
+        MT[c]["unempRegPct"] = MT[c]["unempReg"] / MT[c]["pop1664"] * 100
+log(f"censo: eduHigher en {sum(1 for c in CODES if 'eduHigher' in MT[c])}/{len(CODES)} municipios; "
+    f"unempRegPct en {sum(1 for c in CODES if 'unempRegPct' in MT[c])}/{len(CODES)}")
 OSM_COUNT_LAYERS = ["bars", "churches", "cathedrals", "monasteries", "castles", "museums", "universities",
                     "roundabouts", "mercadona", "lidl", "windTurbines", "military", "beaches", "mines",
                     "solarFarms", "powerplants", "bullrings", "lighthouses", "marinas", "ports", "airports", "stadiums"]
@@ -522,6 +535,21 @@ with np.errstate(invalid="ignore", divide="ignore"):
     popChangeH = np.where(pop01H > 0, (pop25bH / np.where(pop01H > 0, pop01H, 1) - 1) * 100, np.nan)
     popChange21H = np.where(pop21H > 0, (pop25cH / np.where(pop21H > 0, pop21H, 1) - 1) * 100, np.nan)
 log(f"hex pop sum = {popH.sum():,.0f}")
+# round 3: share of the 15+ with higher education and registered unemployment per 100 people aged 16-64, as ratios of the
+# municipal counts spread by area; only the municipalities with a published figure count, above and below the line
+eduNH, eduDH, uregNH, uregDH = (np.zeros(N) for _ in range(4))
+for c in CODES:
+    t = MT[c]
+    for h, w in W[c]:
+        if t.get("eduHigherN") is not None and t.get("pop15"):
+            eduNH[h] += w * t["eduHigherN"]
+            eduDH[h] += w * t["pop15"]
+        if t.get("unempRegPct") is not None:
+            uregNH[h] += w * t["unempReg"]
+            uregDH[h] += w * t["pop1664"]
+with np.errstate(invalid="ignore", divide="ignore"):
+    eduHigherH = np.where(eduDH > 0, eduNH / np.where(eduDH > 0, eduDH, 1) * 100, np.nan)
+    unempRegPctH = np.where(uregDH > 0, uregNH / np.where(uregDH > 0, uregDH, 1) * 100, np.nan)
 
 
 def provval(field, src=SP, fallback=None):
@@ -1374,6 +1402,9 @@ LENS_COLS = {
     "youthVsOld": (rateH["under18"] - rateH["age65"], 1), "military": (cnt["military"], 0),
     "lidlVsMercKm": (lidlKmH - mercKmH, 1), "motherAge": (motherAgeH, 2), "popChange21": (popChange21H, 1),
 }
+for k, arr in (("eduHigher", eduHigherH), ("unempRegPct", unempRegPctH)):  # round 3, only when the census came
+    if np.isfinite(arr).any():
+        LENS_COLS[k] = (arr, 1)
 for k, (arr, nd) in LENS_COLS.items():
     cols[k] = nan2none(arr, nd)
 # axial (q, r) of the lattice, (0, 0) = Puerta del Sol (Canarias already shifted into its box); inset 1 = Canarias
@@ -1387,6 +1418,15 @@ hexes = {"hexR": grid["hexR"], "orient": "pointy", "bbox": grid["bbox"],
 _yo = rateH["under18"] - rateH["age65"]
 _petanca = float((_yo[np.isfinite(_yo)] < 0).mean())
 _merc = float((lidlKmH - mercKmH > 0).mean())
+# round 3: the census years, the SEPE month («octubre de 2026», from the source name «... (2026-10)») and the municipalities
+# without a published figure, for the two municipal lenses
+_EDU_Y = (censo["fields"].get("eduHigher") or {}).get("year")
+_P16_Y = (censo["fields"].get("pop1664") or {}).get("year")
+_ym = re.search(r"\((\d{4})-(\d{2})\)", next((s["name"] for s in econ["sources"] if s.get("id") == "sepe_paro"), ""))
+_SEPE_MES = (["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
+              "diciembre"][int(_ym.group(2)) - 1] + " de " + _ym.group(1)) if _ym else str(econ["fields"]["unempReg"]["year"])
+_no_edu = sum(1 for c in CODES if MT[c].get("eduHigher") is None)
+_no_ureg = sum(1 for c in CODES if MT[c].get("unempReg") is None)
 LENSES = [
     {"key": "terreno", "label": "Terreno", "group": "base", "field": None, "scale": "cat", "palette": "terrain", "unit": "",
      "desc": "El mapa de toda la vida: relieve, uso del suelo (CORINE 2018), ríos y fronteras. Canarias, en su recuadro aparte, como en el mapa del tiempo de toda la vida.",
@@ -1396,10 +1436,16 @@ LENSES = [
     {"key": "pop", "label": "Población", "group": "serio", "field": "pop", "scale": "log", "palette": "inferno", "unit": "hab", "desc": "Habitantes estimados en cada hexágono (municipios repartidos por área).", "source": "INE, Padrón 2025"},
     {"key": "renta", "label": "Renta por persona", "group": "serio", "field": "income", "scale": "seq", "palette": "viridis", "unit": "€/persona", "desc": "Renta neta media por persona (media ponderada por población).", "source": "INE, Atlas de Distribución de Renta de los Hogares 2024"},
     {"key": "paro", "label": "Paro (EPA)", "group": "serio", "field": "unemp", "scale": "seq", "palette": "reds", "unit": "%", "desc": "Tasa de paro, media anual 2025, por provincia.", "source": "INE, Encuesta de Población Activa"},
+    {"key": "paroRegistrado", "label": "Paro registrado", "group": "serio", "field": "unempRegPct", "scale": "seq", "palette": "heat", "unit": "parados por 100 hab. de 16-64",
+     "desc": "Parados apuntados en las oficinas de empleo por cada 100 vecinos de 16 a 64 años, por municipio (media ponderada por esa población). No es la tasa de paro de la EPA: la EPA sale de una encuesta y divide entre los que trabajan o buscan trabajo; aquí solo cuentan los inscritos en el SEPE y se divide entre toda la gente en edad de trabajar, así que suele salir más bajo.",
+     "source": f"SEPE, paro registrado por municipios ({_SEPE_MES}) · INE, Censo anual de población ({_P16_Y})"},
     {"key": "pib", "label": "PIB per cápita", "group": "serio", "field": "gdpPc", "scale": "seq", "palette": "amber", "unit": "€/hab", "desc": "Producto interior bruto por habitante de la provincia (2024).", "source": "INE, Contabilidad Regional de España"},
     {"key": "edad65", "label": "Envejecimiento (65+)", "group": "serio", "field": "age65", "scale": "seq", "palette": "purples", "unit": "%", "desc": "Porcentaje de población con 65 años o más.", "source": "INE ADRH 2024 (indicadores demográficos)"},
     {"key": "extranjeros", "label": "Población extranjera", "group": "serio", "field": "foreign", "scale": "seq", "palette": "cividis", "unit": "%", "desc": "Porcentaje de población con nacionalidad no española.", "source": "INE ADRH 2024"},
-    {"key": "estudios", "label": "Estudios superiores", "group": "serio", "field": "tertiary", "scale": "seq", "palette": "blues", "unit": "%", "desc": "Población de 25-64 años con estudios superiores (ISCED 5-8). Solo hay dato por comunidad autónoma.", "source": "Eurostat edat_lfse_04 (2025)"},
+    {"key": "estudios", "label": "Estudios superiores", "group": "serio", "field": "tertiary", "scale": "seq", "palette": "blues", "unit": "%", "desc": "Población de 25-64 años con estudios superiores (ISCED 5-8).", "source": "Eurostat edat_lfse_04 (2025)"},
+    {"key": "titulados", "label": "Titulados superiores", "group": "serio", "field": "eduHigher", "scale": "seq", "palette": "blues", "unit": "% de 15 años o más",
+     "desc": "Porcentaje de vecinos de 15 años o más con estudios superiores terminados (universidad o FP de grado superior), por municipio (media ponderada por población). Donde abundan los abuelos sale más bajo: estudiaron cuando la universidad era cosa de pocos.",
+     "source": f"INE, Censo anual de población {_EDU_Y}"},
     {"key": "vida", "label": "Esperanza de vida", "group": "serio", "field": "lifeExp", "scale": "seq", "palette": "greens", "unit": "años", "desc": "Esperanza de vida al nacer por provincia (2025).", "source": "INE, Indicadores Demográficos Básicos"},
     {"key": "lluvia", "label": "Precipitación anual", "group": "serio", "field": "precipYear", "scale": "seq", "palette": "blues_r", "unit": "mm/año", "desc": "Lluvia media anual 2015-2024, interpolada (4 celdas más próximas). La malla de 0,25° (unos 25 km) suaviza la lluvia de montaña: sierras muy lluviosas como Grazalema salen más secas de lo que son.", "source": "E-OBS v31.0e (ECA&D/C3S) · ERA5 vía Open-Meteo en islas"},
     {"key": "terremotos", "label": "Terremotos", "group": "serio", "field": "quakes", "scale": "log", "palette": "inferno", "unit": "sismos M≥3", "desc": "Terremotos de magnitud ≥ 3 con epicentro en el hexágono desde 1980.", "source": "USGS ComCat + EMSC"},
@@ -1444,7 +1490,7 @@ LENSES = [
 # legend arrow: up = more is better, down = more is worse (según tu cuñado), None = it depends / no verdict
 BETTER = {"renta": "up", "paro": "down", "pib": "up", "estudios": "up", "vida": "up", "terremotos": "down", "incendios": "down",
           "chicharra": "down", "sol": "up", "bares": "up", "rotondas": "down", "mercadona": "down", "vaciada": "up", "castillos": "up",
-          "desigualdad": "down", "boom": "up", "heladas": "down"}
+          "desigualdad": "down", "boom": "up", "heladas": "down", "titulados": "up", "paroRegistrado": "down"}
 for l in LENSES:
     l["better"] = BETTER.get(l["key"])
 # level = the finest geography the figure really has: "hex" (computed per hexagon, from points or a climate grid), "muni"
@@ -1459,11 +1505,19 @@ LENS_INFO = {  # key: (level, year, icon, note)
     "dens": ("muni", socio["fields"]["pop"]["year"], "🏙️", "El padrón de cada municipio se reparte entre sus hexágonos por superficie, no por dónde vive la gente."),
     "pop": ("muni", socio["fields"]["pop"]["year"], "👥", "Estimación: el padrón de cada municipio se reparte entre sus hexágonos por superficie, no por dónde vive la gente."),
     "renta": ("muni", socio["fields"]["incomePerson"]["year"], "💶", f"El INE no publica la renta de {fmt(_no_income)} municipios muy pequeños (secreto estadístico): cada hexágono promedia solo los municipios que sí la tienen."),
-    "paro": ("prov", socio["fields"]["unemp"]["year"], "📉", "Encuesta con dato por provincia: toda la provincia se pinta igual."),
+    "paro": ("prov", socio["fields"]["unemp"]["year"], "📉", "Encuesta con dato por provincia: el dato municipal, con otra medida, está en la "
+             "lente «Paro registrado». Toda la provincia se pinta igual."),
+    "paroRegistrado": ("muni", econ["fields"]["unempReg"]["year"], "📋",
+                       f"Paro registrado de {_SEPE_MES} (SEPE) entre la población a 1 de enero de {_P16_Y} (INE, Censo anual de población). "
+                       f"El SEPE no publica la cifra de los municipios con entre 1 y 4 parados ({fmtk(_no_ureg)} municipios sin dato): cada hexágono promedia solo los que tienen dato."),
     "pib": ("prov", econ["fields"]["gdpPc"]["year"], "💰", "Dato por provincia: toda la provincia se pinta igual."),
     "edad65": ("muni", socio["fields"]["age65"]["year"], "👴", None),
     "extranjeros": ("muni", socio["fields"]["foreign"]["year"], "🌍", None),
-    "estudios": ("ccaa", socio["fields"]["tertiary"]["year"], "🎓", "Solo hay dato por comunidad autónoma: toda la comunidad se pinta igual. Ceuta y Melilla tienen muestra pequeña y saltan mucho de un año a otro."),
+    "estudios": ("ccaa", socio["fields"]["tertiary"]["year"], "🎓", "Solo hay dato por comunidad autónoma: el dato municipal, con otra medida, "
+                 "está en la lente «Titulados superiores». Toda la comunidad se pinta igual. Ceuta y Melilla tienen muestra pequeña y saltan mucho de un año a otro."),
+    "titulados": ("muni", _EDU_Y, "📜",
+                  "No es la lente «Estudios superiores» (de 25 a 64 años y solo por comunidad): esta cuenta a todos desde los 15 años, también a los que "
+                  f"aún van al instituto. El INE no publica el dato de {fmtk(_no_edu)} municipios muy pequeños (secreto estadístico): cada hexágono promedia solo los que lo tienen."),
     "vida": ("prov", socio["fields"]["lifeExp"]["year"], "⏳", "Dato por provincia: toda la provincia se pinta igual."),
     "lluvia": ("hex", CLIM_P, "🌧️", "La malla de 0,25° (unos 25 km) suaviza la lluvia de montaña: sierras muy lluviosas como Grazalema salen más secas de lo que son."),
     "terremotos": ("hex", "1980-" + str(clim["sources"][3]["year"]), "🌋", "USGS casi no lista los sismos de magnitud 3 a 4 en la Península desde hacia 2010: los completa EMSC, que recoge las localizaciones del IGN."),
@@ -1740,6 +1794,7 @@ p, v = ptop("beaches")[0]
 it.append(pitem(f"{PN(p)} tiene {fmt(v)} playas con nombre en OSM, la provincia más playera del mapa.", p, prov=p))
 tv = max((t for t in tv_items if t[3]), key=lambda t: t[3])
 h = int(PHEX["cult:topVisited"][tv_items.index(tv)])
+h = next((w["hex"] for w in WONDERS if w["id"] == cur_id("topVisited", tv)), h)  # its wonder's hex (moved off a taken hex)
 it.append(item(f"El monumento más visitado con cifra oficial: {tv[2]}, {fmtM(tv[3])} visitantes ({tv[4]}).", hex=h))
 gs = sum(GUIRI_P.get(p, 0) * PROVPOP.get(p, 0) for p in PCODES)
 it.append(item(f"En total, {fmtM(gs)} noches de no residentes en hoteles y apartamentos turísticos en 2025: {fmt(gs / SPAIN_POP, 1)} por habitante."))
@@ -1890,6 +1945,14 @@ MF.update({
     "pop2021": fdef("Población 2021", "hab", "Habitantes empadronados a 1 de enero de 2021", "INE Padrón"),
     "popChange21": fdef("Boom post-pandemia", "%", "Variación de población 2021-2025 (padrón a 1 de enero)", "INE Padrón"),
 })
+# round 3: the figures of the two municipal lenses, under the names of their hexes.json columns (a lens finds its variable)
+_ED_DESC = "Población de 15 años o más con estudios superiores terminados (universidad o FP de grado superior)"
+_UR_DESC = "Parados registrados en el SEPE por cada 100 habitantes de 16 a 64 años; no es la tasa de paro de la EPA"
+_UR_SRC = f"SEPE {_ym.group(1)}-{_ym.group(2)} + INE Censo anual {_P16_Y}" if _ym else f"SEPE + INE Censo anual {_P16_Y}"
+if any(MT[c].get("eduHigher") is not None for c in CODES):
+    MF["eduHigher"] = fdef("Titulados superiores", "%", _ED_DESC, f"INE Censo anual {_EDU_Y}")
+if any(MT[c].get("unempRegPct") is not None for c in CODES):
+    MF["unempRegPct"] = fdef("Parados SEPE por 100 hab.", "parados/100 hab.", _UR_DESC + " (no se publica la cifra de los municipios con entre 1 y 4 parados)", _UR_SRC)
 ND = {"pop": 0, "pop2001": 0, "popPeakYear": 0, "incomePerson": 0, "incomeHousehold": 0, "incomeMedianUC": 0, "biz": 0,
       "unempReg": 0, "pop2021": 0, "hotelNights": 0, "aptNights": 0, "area": 1, "dens": 1, "bizSh_ind": 4, "bizSh_constr": 4,
       "bizSh_comtrhost": 4, "bizSh_serv": 4, "mercadonaKm": 1, "fireHa": 0, "elev": 0, "precipYear": 0, "hotDays": 0, "frostDays": 0, "sunHours": 0}
@@ -1926,6 +1989,18 @@ PF.update({
     "elev": fdef("Altitud media", "m", "", "AWS Terrain Tiles"),
     "tmaxJul": MF["tmaxJul"], "tminJan": MF["tminJan"], "precipYear": MF["precipYear"], "hotDays": MF["hotDays"], "frostDays": MF["frostDays"], **({"sunHours": MF["sunHours"]} if SUN else {}),
 })
+# round 3: the province's own census figure, and its registered unemployment (sum of the published municipalities) per 100
+# people aged 16-64 (set here, after the advisors: the Cuñado's pairs do not see them)
+for p in PCODES:
+    d = censo["prov"].get(p) or {}
+    if d.get("eduHigher") is not None:
+        PROVT[p]["eduHigher"] = d["eduHigher"]
+    if d.get("pop1664") and PROVT[p].get("unempReg") is not None:
+        PROVT[p]["unempRegPct"] = PROVT[p]["unempReg"] / d["pop1664"] * 100
+if any(PROVT[p].get("eduHigher") is not None for p in PCODES):
+    PF["eduHigher"] = fdef("Titulados superiores", "%", _ED_DESC + " (dato provincial del censo)", f"INE Censo anual {_EDU_Y}")
+if any(PROVT[p].get("unempRegPct") is not None for p in PCODES):
+    PF["unempRegPct"] = fdef("Parados SEPE por 100 hab.", "parados/100 hab.", _UR_DESC + " (suma de los municipios publicados)", _UR_SRC)
 # a field source that does not say its year («INE», «Eurostat», «OSM»...) gets it: the field's own year from socio / economy,
 # or the period of the figures the join computes
 _POPY = socio["fields"]["pop"]["year"]
@@ -1977,6 +2052,12 @@ for k in sorted({x for x in HCCAA if x}):
     ccaaLabels.append({"ccaa": k, "name": name, "short": CCAA_SHORT.get(k, name.split("/")[0]), "x": int(HX[h]), "y": int(HY[h]), "hex": int(h)})
 geo_out["ccaaLabels"] = ccaaLabels
 log("ccaaLabels:", [(l["short"], int(_depth[l["hex"]])) for l in ccaaLabels])
+# round 3: roads, rail and high-speed lines as chains of neighbouring hex ids (work/out/ways.json; a layer whose download
+# failed is not there and its key stays out)
+for k in ("roads", "rail", "ave"):
+    if ways.get(k):
+        geo_out[k] = ways[k]
+log("ways:", {k: len(geo_out[k]) for k in ("roads", "rail", "ave") if k in geo_out})
 
 # ------------------------------------------------------------------ meta.json
 SOURCES = []
@@ -2001,6 +2082,11 @@ if SUN_OM:
 if WD_ROWS:
     SOURCES.append({"name": "Wikidata: superficie (P2046) y altitud (P2044) de los municipios por código INE (P772)", "publisher": "Wikidata",
                     "url": "https://query.wikidata.org/", "license": "CC0", "year": int(WD_FETCHED[:4]), "id": "wikidata_muni"})
+for s in censo["sources"] + ways["sources"]:  # round 3, at the end so the sources above keep their place
+    if (s.get("name"), s.get("url")) not in seen:
+        seen.add((s.get("name"), s.get("url")))
+        SOURCES.append({"name": s.get("name"), "publisher": s.get("publisher"), "url": s.get("url"), "license": s.get("license"),
+                        "year": s.get("year"), **({"curated": True} if s.get("curated") else {}), "id": s.get("id")})
 # ---- what each source is, what it feeds and how old the cached copy is (meta.sources[] new keys; nothing above changes)
 # url: the agents keep the endpoint they downloaded from; the site gets a page a person can open (four endpoints gave
 # 404 or a bare file). "" = no single page (each monument cites its own source in wonders.json).
@@ -2010,7 +2096,9 @@ SRC_LICENSE_ES = {  # licenseEs: the license in Spanish where the agents kept it
     "es_atlas": "ISC (datos: CC BY 4.0, IGN)", "terrarium": "Varias licencias abiertas (ver la atribución de Mapzen)",
     "ne_rivers": "Dominio público", "usgs_fdsn": "Dominio público", "naturalearth": "Dominio público",
     "nasa_power": "Dominio público (NASA)", "effis_ba": "Política de datos de Copernicus EMS / EFFIS (uso libre con atribución)",
+    "ne_roads": "Dominio público", "ne_railroads": "Dominio público",
 }
+SRC_PUBLISHER = {"curated_visits": "Varios (cada monumento cita el suyo)"}  # the publisher as the site prints it
 SRC_INFO = {  # id: (nameEs, group, note, cached files under work/raw)
     "es_atlas": ("es-atlas 0.6.0: municipios, provincias y comunidades (lindes del IGN/CNIG)", "territorio",
                  "Lindes simplificados (cuantizados a unos 190 m): las superficies de los municipios pequeños salen cortas, por eso la superficie oficial viene de Wikidata.",
@@ -2050,7 +2138,7 @@ SRC_INFO = {  # id: (nameEs, group, note, cached files under work/raw)
     "eurostat_rd": ("Gasto en I+D por sector y región NUTS 2 (rd_e_gerdreg)", "economia", "Solo hay dato por comunidad autónoma.",
                     ["economy/rd_eurostat.json"]),
     "sepe_paro": ("Paro registrado por municipios (SEPE, fichero mensual)", "economia",
-                  "Es paro registrado, no la tasa de la EPA; los municipios con menos de 5 parados no se publican.", ["economy/paro_2026.csv"]),
+                  "Es paro registrado, no la tasa de la EPA; no se publica la cifra de los municipios con entre 1 y 4 parados.", ["economy/paro_2026.csv"]),
     "wikidata": ("Wikidata (consultas SPARQL)", "curadas",
                  "Enciclopedia colaborativa: la cobertura es incompleta y los BIC son un índice relativo, no el registro oficial del Ministerio de Cultura.",
                  ["culture/wd_*.json", "culture/wbsearch_cache.json"]),
@@ -2097,6 +2185,19 @@ SRC_INFO = {  # id: (nameEs, group, note, cached files under work/raw)
     "wikidata_muni": ("Wikidata: superficie (P2046) y altitud (P2044) de los municipios por código INE (P772)", "territorio",
                       "Tiene algún error de unidades: un valor que no cuadra con el mapa se descarta y se usa la superficie de es-atlas.",
                       ["join/wikidata_muni_area_elev.json"]),
+    "ine_censo": (f"Censo anual de población: nivel de estudios ({_EDU_Y}) y población de 16 a 64 años ({_P16_Y}) por municipio", "gente",
+                  "Sale de registros administrativos cruzados por el INE, sin encuesta; no publica los estudios de los municipios muy pequeños "
+                  "(secreto estadístico). Ya no hay padrón por edad y municipio: la población de 16 a 64 años es la del censo anual.",
+                  ["socio/censo2021/*"]),
+    "ne_roads": ("Natural Earth: carreteras a escala 1:10 millones", "territorio",
+                 "Escala de atlas: solo autovías, autopistas y carreteras nacionales principales. Cada tramo se encaja en la cadena de hexágonos "
+                 "por los que pasa: el trazado es de hexágono en hexágono, no el de la carretera.", ["geo/ne_roads/*"]),
+    "ne_railroads": ("Natural Earth: ferrocarriles a escala 1:10 millones", "territorio",
+                     "Escala de atlas y de hace años: puede faltar alguna línea nueva o quedar alguna cerrada. Encajado de hexágono en hexágono, "
+                     "como las carreteras.", ["geo/ne_railroads/*"]),
+    "renfe_gtfs": ("Renfe: horarios de alta velocidad, larga distancia y media distancia (GTFS)", "territorio",
+                   "El fichero de horarios no trae el trazado de las vías: el AVE se dibuja en línea recta entre estaciones seguidas de los "
+                   "trenes AVE, AVLO, Euromed y Avant, o por tierra donde la recta se metería en el mar.", ["geo/renfe_gtfs/*"]),
 }
 LENS_SRC = {  # lens key -> source ids it is computed from
     "terreno": ["terrarium", "clc2018", "ne_rivers", "es_atlas", "naturalearth"], "elev": ["terrarium"],
@@ -2107,15 +2208,16 @@ LENS_SRC = {  # lens key -> source ids it is computed from
     "mercadona": ["osm"], "vaciada": ["ine_padron"], "guirimetro": ["ine_eoh", "ine_eoap", "ine_padron"], "molinos": ["osm"],
     "castillos": ["osm"], "fe": ["osm", "ine_padron"], "desigualdad": ["ine_adrh"], "edadMedia": ["ine_adrh"], "maternidad": ["ine_idb"],
     "boom": ["ine_padron"], "cantera": ["ine_adrh"], "heladas": _CLIM_IDS, "mili": ["osm"], "solterometro": ["ine_adrh"], "mercaLidl": ["osm"],
+    "titulados": ["ine_censo"], "paroRegistrado": ["sepe_paro", "ine_censo"],
 }
 RES_SRC = {"nuclear": ["osm"], "aeropuerto": ["osm"], "puerto": ["osm"], "vino": ["eswiki_vinos", "clc2018"], "jamón": ["curated", "clc2018"],
            "mina": ["osm"], "eólica": ["osm"], "solar": ["osm"], "naranjas": ["clc2018"], "aceite": ["clc2018"], "pesca": ["osm"], "castillo": ["osm"]}
 SRC_ALSO = {  # other places of the site each source feeds
     "es_atlas": ["Municipio, provincia y comunidad de cada hexágono", "Reparto de los datos municipales entre hexágonos"],
     "terrarium": ["Relieve del Terreno"], "clc2018": ["Cubierta del Terreno", "Distrito Huerta"], "ne_rivers": ["Ríos del mapa"],
-    "ine_padron": ["Población de ciudades y taifas", "Explorador"], "ine_adrh": ["Fichas de ciudad y de la taifa", "Explorador"],
-    "ine_epa": ["Fichas de ciudad (paro de su provincia)", "Ministra de Economía", "Explorador"], "ine_idb": ["El Cuñado", "Explorador"],
-    "eurostat_edat": ["Asesora de Ciencia", "Explorador"], "ine_cre": ["Ministra de Economía", "Explorador"],
+    "ine_padron": ["Población de ciudades y taifas", "Explorador", "Tesoro del Reino (súbditos)"], "ine_adrh": ["Fichas de ciudad y de la taifa", "Explorador"],
+    "ine_epa": ["Fichas de ciudad (paro de su provincia)", "Ministra de Economía", "Explorador", "Tesoro del Reino (paro)"], "ine_idb": ["El Cuñado", "Explorador"],
+    "eurostat_edat": ["Asesora de Ciencia", "Explorador"], "ine_cre": ["Ministra de Economía", "Explorador", "Tesoro del Reino (PIB)"],
     "eurostat_gva": ["Ficha de la taifa (sectores)", "Distrito Zona Industrial", "Explorador"], "eurostat_emp": ["Distrito Huerta", "Explorador"],
     "ine_dirce": ["Gremios de las fichas de ciudad", "Distritos Zona Industrial, Distrito Financiero y Barrio Tech", "Explorador"],
     "ine_eoh": ["Distrito Zona Turística", "Guía de Guiris", "Explorador"], "ine_eoap": ["Distrito Zona Turística", "Guía de Guiris", "Explorador"],
@@ -2126,9 +2228,11 @@ SRC_ALSO = {  # other places of the site each source feeds
     "openmeteo_era5": ["Clima de Baleares y de parte de Canarias"], "eobs": ["La Abuela", "Clima de las fichas de ciudad", "Explorador"],
     "nasa_power": ["Clima de Ceuta y Melilla"], "usgs_fdsn": ["Explorador"], "emsc_fdsn": ["Explorador"], "effis_ba": ["Explorador"],
     "naturalearth": ["Siluetas de los vecinos («Aquí hay dragones»)", "Máscara de tierra del clima"],
-    "osm": ["Distritos de las ciudades", "Asesores", "Explorador"], "aemet_normals": ["Horas de sol de las fichas de ciudad"],
+    "osm": ["Distritos de las ciudades", "Asesores", "Explorador", "Tesoro del Reino (bares, templos y rotondas)"], "aemet_normals": ["Horas de sol de las fichas de ciudad"],
     "nasa_power_kt": ["Horas de sol de las fichas de ciudad"], "openmeteo_sun": ["Horas de sol de las fichas de ciudad"],
     "wikidata_muni": ["Superficie y densidad de los municipios", "Altitud de las ciudades"],
+    "ine_censo": ["Explorador"], "ne_roads": ["Caminos del mapa: carreteras"], "ne_railroads": ["Caminos del mapa: ferrocarril"],
+    "renfe_gtfs": ["Caminos del mapa: AVE"],
 }
 RAW = os.path.join(WORK, "raw")
 
@@ -2161,6 +2265,8 @@ for s in SOURCES:
         newest = WD_FETCHED
     if sid in SRC_URL:
         s["url"] = SRC_URL[sid]
+    if sid in SRC_PUBLISHER:
+        s["publisher"] = SRC_PUBLISHER[sid]
     s.update({"nameEs": name_es, "licenseEs": SRC_LICENSE_ES.get(sid, s["license"]), "group": group,
               "usedFor": {"lenses": _used["lenses"].get(sid, []), "yields": _used["yields"].get(sid, []),
                           "resources": _used["resources"].get(sid, []), "also": SRC_ALSO.get(sid, [])},
@@ -2245,7 +2351,7 @@ meta = {
         "Clima 2015-2024 interpolado desde E-OBS (uso no comercial con atribución) y ERA5; en Ceuta y Melilla, NASA POWER. " + (("Las horas de sol son ERA5 (Open-Meteo 2023) reescalado con las normales 1991-2020 de las estaciones de AEMET: ERA5 cuenta de más el sol, sobre todo en costas nubosas e islas." if SUN_OM else
        f"Las horas de sol salen de la nubosidad mensual vista desde satélite (NASA POWER, celdas de 1°) convertida en horas de sol y ajustada a las normales 1991-2020 de {SUN['stations']} estaciones de AEMET (error medio de unas {round(SUN['loo_mae_h']['pattern_linear'])} h/año): suaviza los extremos, como la costa cantábrica o las cumbres." if SUN_PW else
        f"Las horas de sol son las normales 1991-2020 de las {SUN['stations']} estaciones de AEMET que miden insolación, interpoladas entre ellas: los valles y las nieblas locales se suavizan.") if SUN else "No hay horas de sol fiables a escala nacional, así que no hay lente de sol (dolor)."),
-        "Rendimientos del juego (Comida, Producción, Oro...) son índices por percentiles construidos con datos reales: las reglas están en «Cómo se calcula cada rendimiento», más arriba.",
+        "Rendimientos del juego (Comida, Producción, Oro...) son índices por percentiles construidos con datos reales: las reglas están en la sección Rendimientos del Almanaque.",
         "La cuadrícula solo cubre España: Andorra y Gibraltar se quedan fuera y Portugal y Francia salen de fondo como «Aquí hay dragones» y «Aquí hay franceses», como en los mapas antiguos. Canarias va en su recuadro aparte, como en el mapa del tiempo.",
         "Las visitas a monumentos vienen de memorias oficiales de cada institución y de años distintos; las fiestas, vinos y spots meme son listas curadas.",
     ],
@@ -2426,6 +2532,12 @@ for s in SOURCES:
             errs.append(f"source {s['id']} without {k}")
     if not any(s["usedFor"].values()):
         errs.append(f"source {s['id']} feeds nothing")
+for k in ("roads", "rail", "ave"):  # round 3: every chain is hex ids, each one the neighbour of the one before
+    for ch in geo_out.get(k, []):
+        if len(ch) < 2 or not all(isinstance(h, int) and 0 <= h < N for h in ch) or not all(
+                (G["q"][b] - G["q"][a], G["r"][b] - G["r"][a]) in DIRS for a, b in zip(ch, ch[1:])):
+            errs.append(f"geo.{k}: chain not made of neighbouring hexes: {ch[:6]}")
+            break
 madrid = CITY_BY["28079"]["pop"]
 if not (3.2e6 < madrid < 3.7e6):
     errs.append(f"Madrid pop {madrid}")

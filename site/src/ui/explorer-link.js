@@ -7,12 +7,25 @@
   (T.ui = T.ui || {}).explorerLink = function (A) {
     const { DATA, provNames } = A;
 
+    // R3: explorer_munis.json may arrive after the map (app.js fires «taifas:munis», A.DATA.exM filled by then): a running
+    // explorer takes it in; one that had no data at all starts now, buttons and all
+    let called = false, started = false;
+    document.addEventListener("taifas:munis", () => {
+      const m = (A.DATA || DATA).exM;
+      if (!m || !m.cols || !called) return; // before the boot's own setupExplorer: that one finds it
+      if (!started) { [$("btnExplorer"), $("btnExplorer2")].forEach((b) => { if (b) b.hidden = false; }); setupExplorer(); }
+      else if (T.explorer.addData) T.explorer.addData("munis", m);
+    });
+
     function setupExplorer() {
-      const data = {};
-      if (DATA.exM && DATA.exM.cols) data.munis = DATA.exM;
-      if (DATA.exP && DATA.exP.cols) data.provs = DATA.exP;
+      if (started) return;
+      called = true;
+      const data = {}, D0 = A.DATA || DATA;
+      if (D0.exM && D0.exM.cols) data.munis = D0.exM;
+      if (D0.exP && D0.exP.cols) data.provs = D0.exP;
       const btns = [$("btnExplorer"), $("btnExplorer2")];
       if (!data.munis && !data.provs) { btns.forEach((b) => (b.hidden = true)); return; }
+      started = true;
       const d = M.data();
       const hexesFor = (ref) => {
         if (ref.ds === "provs") return A.provHexList(ref.code);
@@ -21,6 +34,7 @@
       let picked = null; // hexes of the last picked row: they keep pulsing when the pointer leaves the table / plot
       T.explorer.init(data, {
         provNames,
+        ccaaNames: A.ccaaNames,
         hover(ref) {
           if (!ref) { if (picked) M.setHighlight(picked, true); else M.clearHighlight(); return; }
           M.setHighlight(hexesFor(ref), false);

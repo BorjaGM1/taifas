@@ -1404,3 +1404,425 @@ button.cv-sim-row:hover { border-color: var(--line); background: rgba(216, 178, 
 /* ===== ronda 2 · datos ===== */
 
 /* ===== ronda 2 · mapa ===== */
+
+/* ===== ronda 3 · acabado ===== */
+
+/* ---- R3-acabado-1 · the yields' own icons (the sprite at the top of #app): one size, one stroke, all in gold */
+svg.yi { display: inline-block; width: 1.15em; height: 1.15em; vertical-align: -0.22em; color: var(--gold); flex: none; overflow: visible; }
+/* inside a span.yi (style.css makes the ones in the cells blocks): centred, the span as tall as the icon */
+.yi > svg.yi { display: inline-block; vertical-align: top; }
+/* the brightening the grey ⚒ needed is no longer wanted */
+.yield-cell[title="Producción"] .yi, .yield-chip[title^="Producción:"] .yi, .cvc .yield-cell[data-y="prod"] .yi { filter: none; }
+/* phones: the Tesoro's figures keep their word underneath («44.011 / rotondas»), not the emoji alone */
+@media (max-width: 900px), (max-height: 500px) {
+  .tesoro-chip .tl { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.15; color: var(--muted); }
+  /* the leaders' chips likewise: icon, province and the yield's own name underneath (as tall as the Tesoro's, so the bar
+     keeps its height when the toggle swaps the two rows); the name may use the chip's 2 px of padding */
+  .yield-chip .yl { display: block; order: 3; max-width: calc(100% + 4px); margin: 0 -2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 11px; line-height: 1.15; color: var(--muted); }
+  .yield-chip .yl::after { content: none; }
+  /* «Producción» does not fit a phone's chip (37 px) and came out «Produ…»: «Prod.» there, the word itself still in the
+     title, in the tap's toast and for screen readers (the abbreviation is hidden from them) */
+  .yield-chip[title^="Producción:"] .yl { font-size: 0; }
+  .yield-chip[title^="Producción:"] .yl::after { content: "Prod."; content: "Prod." / ""; font-size: 11px; vertical-align: top; }
+  .yield-bar svg.yi { width: 1em; height: 1em; }
+}
+/* a phone on its side: two lines in either row, so the bar is no taller than before (the Tesoro's figure and word, the
+   leaders' province and yield, without the icons) */
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  .tesoro-chip .yi, .yield-chip .yi { display: none; }
+  .tesoro-chip .tl, .yield-chip .yl { line-height: 14px; } /* the height of the icon line it stands in for */
+}
+
+/* ---- R3-acabado-3 · each lens's emoji and its grain in the list; the grain, the caveat and two ways out in the legend */
+.lens-ico { flex: none; width: 1.3em; margin: 0 -2px 0 -3px; text-align: center; font-size: 15px; line-height: 1; }
+/* with the emoji telling lenses apart, the colour sample can be shorter: the name keeps its line next to «CC. AA.» */
+.lens-item:has(.lens-ico) .lens-swatch { width: 18px; }
+.lens-grain { flex: none; margin-left: auto; padding-left: 6px; font-family: var(--sc); font-weight: 500; font-size: 11px; letter-spacing: 0.03em; color: var(--dim); text-decoration: none; cursor: help; white-space: nowrap; }
+.lens-item.on .lens-grain { color: var(--gold); }
+.legend-grain { margin: 1px 0 2px; font-family: var(--sc); font-weight: 700; font-size: 12px; letter-spacing: 0.06em; color: var(--gold); }
+.legend-note { margin-top: 7px; padding: 1px 0 1px 8px; border-left: 2px solid var(--gold); color: var(--muted); font-size: 12px; line-height: 1.35; }
+.legend-links { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 6px; }
+.legend-link { appearance: none; border: 0; background: none; padding: 0; font: inherit; font-size: 12px; line-height: 1.3; color: var(--gold); cursor: pointer;
+  text-decoration: underline; text-decoration-color: rgba(216, 178, 106, 0.45); text-underline-offset: 2px; transition: color .15s, text-decoration-color .15s; }
+.legend-link:hover { color: var(--gold-hi); text-decoration-color: currentColor; }
+/* desktop, any height: the room the grain, the caveat and the links take, given back to the lens list: the hint on one
+   line (as below 700 px; at 12 px only «tramo» went to a second one, and the filter's count still takes its place) and
+   «más es mejor / peor» sharing its line with «cero» / «sin dato» when they fit */
+@media (min-width: 901px) and (min-height: 501px) {
+  .legend-hint { font-size: 11px; }
+  .legend-better { display: inline-block; margin-right: 14px; }
+  .legend .null-key { margin-top: 3px; }
+}
+/* short desktop windows: besides, the caveat in two lines, whole with a click, Intro or Espacio (legend.js), and tighter
+   spacing, so the lens list keeps its room */
+@media (max-height: 1000px) and (min-width: 901px) and (min-height: 501px) {
+  /* the two rules style.css keeps for windows up to 820 px, here up to 1000: a long definition must not squash the lens list */
+  .legend .desc { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .legend .src { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .legend-note:not(.open) { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .legend-note[role="button"] { cursor: pointer; }
+  .legend-note[role="button"]:hover { color: var(--text); }
+  .legend .desc { margin-bottom: 5px; }
+  .legend-grain { margin: 0 0 1px; }
+  .legend-note { margin-top: 5px; }
+  .legend-links { margin-top: 3px; }
+}
+/* phones: the folded legend says the grain; the caveat and the links wait for ⓘ, with fingertip-sized links */
+@media (max-width: 900px), (max-height: 500px) {
+  .legend:not(.expanded) .legend-note, .legend:not(.expanded) .legend-links { display: none; }
+  .legend-grain { font-size: 11px; }
+  .legend-links { gap: 0 14px; margin-top: 2px; }
+  .legend-link { min-height: 36px; }
+  /* opened with ⓘ and taller than its box (phone landscape): a fade at its foot says there is more below, as the list's */
+  .legend.expanded.ov-b::after { content: ""; position: sticky; bottom: 0; display: block; height: 30px; margin: -30px -10px 0;
+    background: linear-gradient(180deg, rgba(17, 24, 34, 0), var(--panel-solid) 85%); pointer-events: none; }
+}
+
+/* ---- R3-acabado-2 · one focus ring for every control (2 px of gold) and no motion for those who ask for none */
+:where(button, a[href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+/* the Tesoro's chips and the text fields took the ring off */
+.tesoro-chip:focus-visible, .tesoro-toggle:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+#search:focus-visible, #exSearch:focus-visible, .sh-field:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+/* inside the scrolling lens list the ring goes inwards: the list's edges and its fade would cut it */
+.lens-list .lens-item:focus-visible { outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; transition-delay: 0s !important; animation-duration: 0.01ms !important;
+    animation-delay: 0s !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+  .loading-hex { animation: none !important; }
+}
+
+/* ---- pendiente de la ronda 2 · «Demuéstramelo» with a fingertip-sized target on phones */
+@media (max-width: 900px), (max-height: 500px) {
+  .adv-proof { min-height: 36px; }
+}
+
+/* ===== ronda 3 · datos ===== */
+
+/* ===== ronda 3 · explorador ===== */
+
+/* ---- R3-explorador-1: column heads on two lines (two similar variables stay apart), the arrow always in sight */
+.ex-thead > div { display: flex; align-items: flex-end; white-space: normal; line-height: 1.15; }
+.ex-thead .ex-sort { display: flex; align-items: flex-end; gap: 3px; flex: 1 1 auto; min-width: 0; white-space: normal; }
+.ex-thead div.num .ex-sort { justify-content: flex-end; }
+/* three lines: «Renta neta / media por / persona (€)» whole at 1280 px; what still overflows is shortened in explorer.js (fitHead) */
+.ex-thead .ex-hl { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
+/* words are never broken blind: one wider than its column is hyphenated, only in that head (fitHead sets .hy) */
+.ex-thead .ex-hl.hy { -webkit-hyphens: auto; hyphens: auto; hyphenate-limit-chars: 10 3 3; }
+
+/* ---- R3-explorador-1: what X and Y measure, under the ρ line: «X · definición · fuente» */
+.ex-defs { display: flex; flex-direction: column; gap: 1px; padding: 0 0 6px; margin-top: -2px; font-size: 12.5px; line-height: 1.3; color: var(--muted); }
+.ex-def { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-def b { font-family: var(--sc); font-weight: 700; color: var(--gold); margin-right: 2px; }
+.ex-def .ex-dl { color: var(--text); }
+.ex-def .ex-ds { color: var(--dim); }
+.ex-defs.open .ex-def { white-space: normal; }
+/* a line cut short: «más ▾» says a tap (or click) shows them whole; «menos ▴» folds them again */
+.ex-defs.cut { position: relative; padding-right: 54px; cursor: pointer; }
+.ex-defs.cut::after { content: "más ▾"; position: absolute; right: 2px; top: 0; font-family: var(--sc); font-weight: 700; font-size: 12px; line-height: 1.3; color: var(--gold); }
+.ex-defs.cut.open::after { content: "menos ▴"; }
+
+/* ---- R3-explorador-2: size filter beside the name filter (municipalities only) */
+.ex-size[hidden] { display: none; }
+.ex-size button { font-size: 13px; white-space: nowrap; }
+.ex-size button:focus-visible, .seg button:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+
+/* narrower desktops (1280-1400 px): the whole head still fits on one row */
+@media (min-width: 901px) and (max-width: 1400px) and (min-height: 501px) {
+  .ex-size .ex-hab { display: none; }
+  #exSearch { width: 150px; }
+}
+@media (max-width: 900px), (max-height: 500px) {
+  /* the two figure columns a little wider, at the name's expense (114 / 74 / 77 / 77 px at 375): «Castillos ▼» on one
+     line, «Renta neta media por persona (€)» whole in three, and half as many heads need a hyphen */
+  .ex-thead, .ex-row { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1.1fr) minmax(0, 1.15fr) minmax(0, 1.15fr); }
+  .ex-defs { font-size: 12px; padding-bottom: 4px; }
+  .ex-size .ex-hab { display: none; }
+  .ex-size button { font-size: 15px; padding: 0 9px; }
+}
+/* portrait phones: name filter and size filter share a row */
+@media (max-width: 900px) and (min-height: 501px) {
+  #exSearch { flex: 1 1 120px; width: auto; min-width: 0; order: 10; }
+  .ex-size { order: 11; flex: none; }
+}
+/* short portrait phones (667 px tall or less with the browser's bars): X and Y defined side by side on one line, as on its side:
+   the table gets a row back (2 whole rows at 360 x 640, as before the definitions) */
+@media (max-width: 900px) and (min-height: 501px) and (max-height: 700px) {
+  .ex-defs:not(.open) { flex-direction: row; gap: 12px; }
+  .ex-defs:not(.open) .ex-def { flex: 1 1 0; }
+}
+/* phone on its side: beside the name filter, before the axes; X and Y defined side by side on one line */
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  .ex-defs:not(.open) { flex-direction: row; gap: 12px; }
+  .ex-defs:not(.open) .ex-def { flex: 1 1 0; }
+  .ex-size { order: 0; flex: none; }
+  .ex-size button { height: 34px; }
+}
+
+/* ---- R3-explorador-3: the «Líderes» chips are buttons (the province's sheet); focus ring on every chip of the bar */
+button.yield-chip { appearance: none; font-family: inherit; font-weight: inherit; line-height: inherit; color: var(--text); cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+button.yield-chip:hover { border-color: var(--line-strong); background: rgba(32, 40, 54, 0.92); }
+button.yield-chip:disabled { cursor: default; }
+.yield-bar .yield-chip:focus-visible, .yield-bar .tesoro-chip:focus-visible, .yield-bar .tesoro-toggle:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+
+/* ---- R3-explorador-3: the Tesoro's card, now with the head and tail of the 52 and two ways on */
+.tesoro-tip { pointer-events: auto; width: min(340px, calc(100vw - 16px)); max-width: none; }
+.tesoro-tip:focus { outline: none; }
+.tesoro-tip .tt-rank { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 12px; margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--line); }
+.tesoro-tip .tt-h { display: block; font-family: var(--sc); font-weight: 700; font-size: 11.5px; letter-spacing: 0.05em; color: var(--gold); margin-bottom: 1px; }
+.tesoro-tip ol { list-style: none; margin: 0; padding: 0; }
+.tesoro-tip li { display: flex; justify-content: space-between; gap: 6px; font-size: 12.5px; line-height: 1.4; }
+.tesoro-tip .tt-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tesoro-tip .tt-v { flex: none; color: var(--gold-hi); font-variant-numeric: tabular-nums; }
+.tesoro-tip .tt-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tesoro-tip .tt-btn { appearance: none; font: inherit; font-size: 13px; color: var(--gold-hi); background: rgba(216, 178, 106, 0.1); border: 1px solid var(--line-strong);
+  border-radius: 7px; padding: 5px 9px; min-height: 32px; cursor: pointer; text-align: left; transition: background 0.15s, border-color 0.15s; }
+.tesoro-tip .tt-btn:hover { background: rgba(216, 178, 106, 0.2); }
+.tesoro-tip .tt-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+@media (max-width: 900px), (max-height: 500px) {
+  .tesoro-tip .tt-btn { min-height: 40px; font-size: 14px; }
+}
+
+/* ===== ronda 3 · humor ===== */
+/* the small line over a toast («Secreto 3 de 11 · Kilómetro Cero»): ui/toast.js, third argument */
+.toast-k { display: block; margin: 0 0 3px; font: 700 12.5px/1.25 var(--sc); font-style: normal; letter-spacing: 0.08em; color: var(--gold); }
+.toast-n { font-family: var(--body); font-style: normal; }
+.toast-sep { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* the loading screen's rotating phrase (ui/eggs.js): out of the centred stack, so it never moves the hex or the title */
+.loading-phrase { position: absolute; left: 0; right: 0; top: calc(50% + 62px); padding: 0 16px; text-align: center;
+  font: italic 17px/1.3 var(--display-i); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.loading-phrase.in { animation: egg-fade 0.3s ease-out; }
+@keyframes egg-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* the crest, tapped again and again (the «escudo» egg): no double-tap zoom, a small wobble */
+#topbar .brand .crest { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+#topbar .brand .crest.egg-wobble { animation: egg-wobble 0.45s ease-in-out; }
+@keyframes egg-wobble { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-12deg); } 70% { transform: rotate(9deg); } }
+@media (prefers-reduced-motion: reduce) {
+  #topbar .brand .crest.egg-wobble, .loading-phrase.in { animation: none; }
+}
+
+/* «?» help: Cuaderno de hallazgos (ui/help.js, from A.eggs) */
+.hp-eggs { margin: 14px 0 2px; padding-top: 10px; border-top: 1px solid var(--line); }
+.about .hp-eggs h3 { margin-top: 2px; }
+.hp-eggs-n { margin: 0 0 6px; font-size: 14.5px; line-height: 1.35; }
+.hp-eggs-n b { color: var(--gold-hi); }
+.hp-eggs-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 5px 26px; }
+.hp-egg { position: relative; padding-left: 20px; font-size: 14.5px; line-height: 1.35; }
+.hp-egg::before { content: "◇"; position: absolute; left: 1px; top: 0; color: var(--dim); }
+.hp-egg.on::before { content: "◆"; color: var(--gold); }
+.hp-egg.on s { color: var(--muted); text-decoration-color: rgba(216, 178, 106, 0.7); }
+.hp-egg-name { color: var(--gold-hi); }
+.hp-egg-kbd { display: inline-block; font: 700 11.5px/1.3 var(--sc); letter-spacing: 0.06em; color: var(--dim); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; white-space: nowrap; vertical-align: 1px; }
+.hp-eggs-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0 0; }
+.hp-eggs-foot .muted { font-size: 13.5px; }
+
+/* ===== ronda 3 · mapa ===== */
+
+/* ===== ronda 3 · navegacion ===== */
+
+/* ---- R3-navegacion-1 · «Capas»: the button heads the zoom stack; its menu opens beside it (ui/layers.js) */
+#btnLayers { margin-bottom: 4px; color: var(--gold-hi); }
+#btnLayers[aria-expanded="true"] { border-color: var(--line-strong); background: linear-gradient(#2a3448, #1c2535); }
+#btnLayers svg { display: block; }
+/* how many layers are off (ui/layers.js): a link with k= says so on the button */
+#btnLayers { position: relative; }
+.ly-badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--gold);
+  color: var(--panel-solid); font-family: var(--body); font-weight: 800; font-size: 11.5px; line-height: 18px; text-align: center; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); pointer-events: none; }
+.ly-badge[hidden] { display: none; }
+/* open, the menu goes over the panels (never under the Inspector) and the small map beside it steps aside until it closes */
+body.layers-open .zoom-ctl { z-index: 20; }
+body.layers-open .minimap { visibility: hidden; }
+.layers-menu { position: absolute; z-index: 2; right: calc(100% + 8px); bottom: 0; width: 196px; padding: 8px 8px 9px;
+  background: var(--panel-solid); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow); }
+.ly-head { font-family: var(--display); font-size: 18px; color: var(--gold-hi); line-height: 1.1; padding: 1px 4px 6px; }
+.ly-list { display: flex; flex-direction: column; gap: 2px; }
+.ly-item { appearance: none; display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; padding: 4px 6px; text-align: left;
+  border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text); cursor: pointer; transition: border-color .15s, background .15s; }
+.ly-item:hover { background: rgba(216, 178, 106, 0.08); border-color: var(--line); }
+.ly-item:focus-visible, .ly-all:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.ly-box { flex: none; position: relative; width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line-strong); background: rgba(255, 255, 255, 0.03); transition: background .15s, border-color .15s; }
+.ly-item[aria-checked="true"] .ly-box { background: var(--gold); border-color: var(--gold); }
+.ly-item[aria-checked="true"] .ly-box::after { content: ""; position: absolute; left: 4.5px; top: 1px; width: 4px; height: 8px; border: solid #121a26; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.ly-item[aria-checked="false"] { color: var(--muted); }
+.ly-all { appearance: none; display: block; width: 100%; margin-top: 6px; padding: 6px; min-height: 32px; border: 1px solid var(--line); border-radius: 7px;
+  background: rgba(255, 255, 255, 0.03); color: var(--gold-hi); font-family: var(--sc); font-weight: 700; font-size: 13px; letter-spacing: 0.04em; cursor: pointer; transition: border-color .15s, background .15s; }
+.ly-all:hover { border-color: var(--line-strong); background: rgba(216, 178, 106, 0.1); }
+.ly-key { margin: 6px 4px 0; color: var(--dim); font-size: 12px; }
+@media (hover: none) and (pointer: coarse) { .ly-key { display: none; } }
+@media (max-width: 900px), (max-height: 500px) {
+  .ly-item { min-height: 40px; font-size: 15px; }
+  .ly-all { min-height: 40px; }
+  #btnLayers { margin-bottom: 2px; }
+}
+
+/* ---- R3-navegacion-4 · the kingdom's map in small, over the zoom buttons, only close up (ui/minimap.js); never on phones */
+.minimap { position: absolute; right: 0; bottom: calc(100% + 8px); width: 150px; height: 100px; display: block;
+  background: var(--sea-deep); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--shadow), inset 0 0 0 2px rgba(216, 178, 106, 0.1);
+  cursor: pointer; touch-action: none; }
+.minimap.dragging { cursor: grabbing; }
+@media (max-width: 900px), (max-height: 500px) { .minimap { display: none !important; } }
+body.explorer-open .minimap { display: none !important; }
+/* desktop: the «Capas» button stands left of «+», so the stack keeps its three buttons' height and the Inspector still ends 12 px
+   above it (style.css): in a short window (1024×700) a pinned town's Inspector fits whole again. The small map stands left of
+   them, its foot 8 px over the advisors' dock (over the stack it cut that Inspector short below ~900 px), and the menu opens beside
+   the button. Where a pinned town's Inspector reaches down to the small map, it steps aside while they would touch (ui/minimap.js,
+   .mm-under); an unpinned one, whose content changes under the pointer, stops 8 px above the small map while it shows (body.mm-on;
+   its top: 16 + 87 + 100 px). With a ficha or the advisor column open the Inspector is hidden and the dock may wrap into two
+   rows: there the button stays in the stack and the small map over it */
+@media (min-width: 901px) and (min-height: 501px) {
+  body:not(.city-open):not(.adv-open) #btnLayers { position: absolute; right: calc(100% + 6px); top: 0; margin: 0; }
+  body:not(.city-open):not(.adv-open) .layers-menu,
+  body:not(.city-open):not(.adv-open) .minimap { right: calc(100% + 54px); }
+  body:not(.city-open):not(.adv-open) .minimap { bottom: 87px; }
+  body.mm-on #inspector:not(.pinned) { max-height: max(160px, calc(100vh - var(--panel-top) - 16px - 187px - 8px - var(--safe-b))); }
+}
+.minimap.mm-under { visibility: hidden; }
+
+/* ---- R3-navegacion-5 · the web fonts come after the data (app.js webFonts): until the motto's italic lands only its short part
+   shows. In the wider fallback letters the whole motto took two lines and the top bar shrank 17 px (and the map refit) when they came */
+html.fonts-wait .subtitle .sub-long { display: none; }
+
+/* ---- R3-navegacion-5 · a failed load: the hexagon stops and «Reintentar» */
+.loading-hex.loading-stop { animation: none; opacity: 0.45; }
+.loading-retry { margin-top: 4px; font-family: var(--body); font-size: 16px; padding: 9px 22px; min-height: 44px; }
+
+/* ---- R3-navegacion-2 · phone landscape: more map. The bottom bar becomes a compact dock in the bottom right corner (over the
+   Mediterranean, where Spain's box leaves sea), the zoom stack stands on it, the legend goes to the top left corner (over the
+   Atlantic, clear of the Canarias box) and steps aside while a sheet is open; ui/layout.js fits the map to the whole height */
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  .mobile-bar { left: auto; right: var(--safe-r); width: auto; gap: 6px; padding: 0 0 calc(8px + var(--safe-b)); background: none; pointer-events: none; }
+  .mobile-bar .btn { flex: none; pointer-events: auto; min-height: 40px; padding: 6px 12px; box-shadow: var(--shadow); }
+  /* its foot level with the sheets' (60 px): an open sheet covers the whole stack, not all but a sliver */
+  .zoom-ctl { flex-direction: column; bottom: calc(60px + var(--safe-b)); }
+  .zoom-ctl .btn-icon { width: 40px; height: 40px; }
+  #btnLayers { margin-bottom: 2px; }
+  .layers-menu { width: 300px; }
+  .ly-list { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 4px; }
+  .ly-item { min-height: 36px; font-size: 14.5px; }
+  .ly-all { min-height: 36px; }
+  .legend { top: calc(var(--topbar-b, 52px) + 8px); bottom: auto; }
+  /* opened with ⓘ it scrolls before reaching the Canarias title below it: the map fills the free height (top bar to 8 px from
+     the foot) and the title's top sits at 74 % of it, less 20 px */
+  .legend.expanded { max-height: calc((100% - var(--topbar-b, 52px) - 8px) * 0.74 - 32px); }
+  #app:has(.sheet.open, .city-view:not([hidden])) .legend { visibility: hidden; }
+}
+
+/* ===== ronda 3 · provincia ===== */
+/* (ui/province.js renders the taifa inside #cityView as .pv; these rules only touch .pv and its new pieces) */
+
+/* R3-provincia-1 · the hero scrolls away and a compact bar sticks (name, inhabitants and place) as soon as the name goes under it */
+.pv .cv-hero { position: relative; top: auto; z-index: auto; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.pv-mini { position: sticky; top: 0; height: 0; z-index: 2; pointer-events: none; }
+/* 52 px on a desktop: the × (40 px, 6 px below the top, sticky) sits centred in it instead of biting its bottom line */
+.pv-mini-in { position: absolute; left: 0; right: 0; top: 0; height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 56px 0 16px;
+  background: #111822; border-bottom: 1px solid var(--line); visibility: hidden; opacity: 0; transition: opacity .15s, visibility .15s; }
+.pv.pv-compact .pv-mini-in { visibility: visible; opacity: 1; }
+.pv-mini-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--display); font-weight: normal; font-size: 20px; color: var(--gold-hi); line-height: 1.1; }
+.pv-mini-pop { flex: none; color: var(--muted); font-size: 13px; white-space: nowrap; }
+/* a long name wins room (province.js fitMini, as in the city): the inhabitants go first, then the name shrinks */
+.pv-mini-in.no-pop .pv-mini-pop { display: none; }
+.pv-mini-in.sm-name .pv-mini-name { font-size: 15px; }
+
+/* the panel's inner filete (.panel::before, absolute in #cityView, which scrolls) crossed the taifa's sheet, now 1.000 px
+   long, as a faint line with rounded corners: an outline stays put (as #advisorPanel, style.css). Phones already hide it */
+@media (min-width: 901px) and (min-height: 501px) {
+  #cityView:has(> .pv)::before { display: none; }
+  #cityView:has(> .pv) { outline: 1px solid rgba(216, 178, 106, 0.08); outline-offset: -4px; }
+}
+
+/* R3-provincia-1 · each indicator in one row: label (its place under it), figure, and Spain beside it; the active lens's row lit */
+.pv .pv-ind-grid { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.pv .pv-ind { display: grid; grid-template-columns: minmax(0, 1fr) auto 124px; column-gap: 8px; align-items: center; padding: 4px 8px; border-radius: 6px;
+  border: 1px solid transparent; background: rgba(255, 255, 255, 0.03); }
+.pv .pv-ind small { grid-column: 1; grid-row: 1; display: block; color: var(--text); font-size: 13px; line-height: 1.2; }
+.pv .pv-rank { grid-column: 1; grid-row: 2; display: block; margin: 0; font-size: 11.5px; line-height: 1.2; white-space: nowrap; }
+.pv .pv-ind b { grid-column: 2; grid-row: 1 / 3; font-size: 15px; text-align: right; white-space: nowrap; }
+.pv-es { grid-column: 3; grid-row: 1 / 3; color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
+.pv .pv-ind.pv-on { border-color: var(--gold); background: rgba(216, 178, 106, 0.13); }
+.pv .pv-ind.pv-on small { color: var(--gold-hi); }
+
+/* R3-provincia-1 · the foot: source and year of each block, and the Almanaque */
+.pv .pv-foot { border-bottom: 0; padding-bottom: 16px; }
+.pv-src { list-style: none; margin: 0; padding: 0; color: var(--dim); font-size: 12px; line-height: 1.4; }
+.pv-src li + li { margin-top: 4px; }
+.pv-src b { color: var(--muted); font-weight: 600; }
+.pv-foot .cv-more { margin-top: 6px; }
+
+/* R3-provincia-2 · sectors: rows from largest to smallest, a bar with Spain's mark and the district pill from ×1,25 */
+.pv-h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.pv-emp { font-family: var(--body); font-weight: 500; font-size: 12.5px; letter-spacing: 0; text-transform: none; color: var(--muted); white-space: nowrap; }
+.pv .pv-gva { height: 8px; }
+.pv-gva-key.pv-gva-rows { display: grid; gap: 3px; margin-top: 10px; color: var(--text); font-size: 13px; }
+.pv-gva-row { display: grid; grid-template-columns: minmax(96px, 34%) minmax(0, 1fr) 92px; align-items: center; gap: 8px; min-height: 22px; }
+.pv-gl { min-width: 0; line-height: 1.15; }
+.pv-gb { position: relative; height: 16px; }
+.pv-gb .b { position: absolute; left: 0; top: 3px; height: 10px; border-radius: 3px; }
+.pv-gb .n { position: absolute; top: 0; width: 2px; height: 16px; margin-left: -1px; background: #e9f1f7; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
+.pv-gv { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pv-gva-key .pv-gv b { min-width: 44px; text-align: right; }
+.pv .d-lq { display: inline-block; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line-strong); background: rgba(216, 178, 106, 0.14);
+  font-size: 11.5px; font-weight: 600; line-height: 1.45; color: var(--gold-hi); white-space: nowrap; }
+
+/* R3-provincia-3 · yields with their place among the provinces */
+.pv .yield-cell { padding: 5px 3px 6px; }
+/* the yields' SVG icons (util.js): a size of their own only if nothing else gives them one (zero specificity) */
+:where(.pv .yield-cell svg.yi) { display: block; width: 18px; height: 18px; margin: 0 auto; }
+.pv-yr { display: block; margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(216, 178, 106, 0.14); color: var(--muted); font-size: 11.5px; line-height: 1.2; white-space: nowrap; }
+.pv-yr.top { color: var(--gold-hi); font-weight: 700; }
+.pv .note.pv-warn { color: var(--muted); }
+
+/* R3-provincia-3 · the community (lights its provinces) and the sister provinces as pills */
+.pv-ccaa { appearance: none; border: 0; background: none; padding: 0; cursor: pointer; text-align: left; text-decoration: underline dotted var(--line-strong);
+  text-underline-offset: 4px; transition: color .15s; }
+.pv-ccaa:hover, .pv-ccaa[aria-pressed="true"] { color: var(--gold-hi); }
+.pv-ccaa-go { font-family: var(--body); font-style: normal; font-size: 13px; margin-left: 6px; opacity: 0.8; }
+.pv-sibs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.pv-sib { appearance: none; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line-strong); background: rgba(216, 178, 106, 0.08); color: var(--text);
+  font-size: 12.5px; line-height: 1.5; cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
+.pv-sib:hover { border-color: var(--gold); background: rgba(216, 178, 106, 0.16); color: var(--gold-hi); }
+
+/* R3-provincia-3 · «Ciudades y pueblos»: one line each (🏰 «Ver ciudad →» opens the city; 🏘️ «Ver en el mapa →» flies there and pins it) */
+.pv-towns { display: grid; gap: 3px; }
+.pv-town { appearance: none; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto 86px; align-items: center; gap: 8px; width: 100%; min-height: 34px;
+  padding: 4px 8px; border-radius: 7px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); color: var(--text); font-size: 13.5px; text-align: left;
+  cursor: pointer; transition: border-color .15s, background .15s; }
+.pv-town:hover { border-color: var(--line-strong); background: rgba(216, 178, 106, 0.07); }
+.pv-town b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.pv-ti { font-size: 15px; line-height: 1; text-align: center; }
+.pv-tp { color: var(--muted); font-size: 12.5px; white-space: nowrap; text-align: right; }
+.pv-tgo { color: var(--gold-hi); font-size: 12.5px; white-space: nowrap; text-align: right; }
+.pv-ex { margin-top: 6px; }
+
+.pv-ccaa:focus-visible, .pv-sib:focus-visible, .pv-town:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+
+/* phones: the compact bar sits on the sheet's handle (it lets the drag through), 36-44 px targets */
+@media (max-width: 900px), (max-height: 500px) {
+  .pv-mini { z-index: 3; }
+  .pv-mini-in { height: 44px; background: transparent; border-bottom: 0; } /* 44 px: the handle's, where the × sits */
+  .pv-ccaa { min-height: 36px; }
+  .pv-sib { min-height: 36px; padding: 4px 11px; font-size: 13px; }
+  .pv-town { min-height: 40px; }
+  /* «Ver la taifa en el mapa» stays inside the half sheet, the medals under it */
+  .pv .cv-hero { display: flex; flex-direction: column; }
+  .pv .cv-hero > .pv-kicker { align-self: flex-start; }
+  .pv .cv-hero > .pv-meme { order: 1; }
+  /* the community and its sister provinces in one line that slides sideways (two lines of pills pushed the indicators,
+     paro included, under the half sheet's edge in 375×812); it runs to the sheet's edges and fades at the right one: «there is more» */
+  .pv .pv-ccaa-row { display: flex; align-items: center; gap: 4px; margin: 2px -16px 0; padding: 0 28px 0 16px; overflow-x: auto; scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  .pv .pv-ccaa-row::-webkit-scrollbar { display: none; }
+  .pv .pv-ccaa { flex: none; margin: 0 6px 0 0; white-space: nowrap; }
+  .pv .pv-sibs { flex: none; flex-wrap: nowrap; margin-top: 0; }
+  .pv .pv-sib { flex: none; white-space: nowrap; }
+  /* and a little less air in the hero, so the paro row (the second) still shows when the sheet opens, as before */
+  .pv .cv-hero { padding-bottom: 4px; }
+  .pv .cv-hero > .cv-meta { margin-top: 4px; row-gap: 2px; }
+  .pv .cv-hero > .cv-actions { margin-top: 8px; }
+  .pv .cv-hero > .pv-meme { margin-top: 6px; padding: 5px 10px; line-height: 1.25; } /* two medals of two lines each (Albacete, Lugo, Soria…): 8 px */
+  .pv .cv-hero + .cv-sec { padding-top: 8px; }
+  /* «#34 de 52» without «en población» (still read aloud; the compact bar says «hab · #34 de 52» too): the variation since
+     2001 fits on the same line, 20 px */
+  .pv .cv-meta .pv-inpop { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

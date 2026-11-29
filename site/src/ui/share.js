@@ -62,11 +62,13 @@
       });
     }
     const linkNote = () => framed()
-      ? "Aquí dentro la barra de direcciones no cambia: el enlace va en la parte desde «#». Quien lo reciba, que lo pegue abajo, en «¿Te han pasado un enlace?»."
+      ? "Aquí dentro la barra de direcciones no cambia: el enlace es este trozo que empieza por «#». Quien lo reciba, que lo pegue abajo, en «¿Te han pasado un enlace?»."
       : "Guarda la lente, la ciudad o la taifa abierta y lo que estás mirando.";
     function refreshLink() {
       let url = "";
       try { url = A.shareURL ? A.shareURL() : location.href; } catch (e) { url = location.href; }
+      // inside a frame the address before «#» is the frame's own and opens nothing for anyone else: give only what the paste box takes
+      if (framed() && url.indexOf("#") > 0) url = url.slice(url.indexOf("#"));
       const f = $("shareLink");
       f.value = url;
       f.scrollLeft = f.scrollWidth; // the part that matters, from «#», is the end of it

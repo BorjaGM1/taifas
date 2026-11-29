@@ -83,9 +83,10 @@
       for (let fs = parseFloat(cs.fontSize); h3.offsetHeight > twoLines && fs > 13; ) { fs -= 0.5; h3.style.fontSize = fs + "px"; }
     }
     // refit when the legend gets its width (it may be rendered hidden) and when the web fonts arrive
-    const tickRO = window.ResizeObserver ? new ResizeObserver((es) => { fitTitle(); es.forEach((e) => fitTicks(e.target)); }) : null;
+    const tickRO = window.ResizeObserver ? new ResizeObserver((es) => { fitTitle(); fitNote(); es.forEach((e) => fitTicks(e.target)); }) : null;
     if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => {
       fitTitle();
+      fitNote();
       const box = $("legend").querySelector(".legend-ticks");
       if (box) fitTicks(box);
     });
@@ -121,14 +122,78 @@
     }
     const baseLens = () => S.lenses.find((x) => x.group === "base") || S.lenses[0];
 
+    // ---------------------------------------------------------------- grain, caveat and the two ways out
+    /** the definition without the sentences the caveat (lens.note) says again: the caveat goes apart */
+    function descText(l) {
+      const d = String(l.desc || ""), n = U.norm(l.note);
+      if (!n) return d;
+      return d.replace(/\.\s+/g, ".\u0000").split("\u0000").filter((s) => { const k = U.norm(s); return !(k.length > 12 && n.indexOf(k) >= 0); }).join(" ");
+    }
+    /** the caveat; when it opens with the grain the legend already shows («Dato por provincia: …»), from what follows */
+    function noteText(l, g) {
+      let n = String(l.note || "").trim();
+      const m = g && /^[^.:]*?\bdato por ([^:.]+):\s*/i.exec(n);
+      if (m && U.norm(m[1]) === U.norm(g[1].replace(/^por /, "")) && m[0].length < n.length) n = n.slice(m[0].length);
+      return n ? n.charAt(0).toUpperCase() + n.slice(1) : "";
+    }
+    // a lens field under another name in the explorer's tables
+    const EX_ALIAS = { income: ["incomePerson"], roundabouts100: ["roundaboutsPer100km2"] };
+    /** where «Abrir en el Explorador» goes: municipalities for a figure by town or hexagon (once explorer_munis has come),
+     * else the 52 provinces; null when neither table has the variable */
+    function exTarget(l) {
+      if (!l || !l.field || !T.explorer || !T.explorer.show) return null;
+      const D = A.DATA || {}, names = [l.field].concat(EX_ALIAS[l.field] || []);
+      const pick = (d) => d && d.fields && d.cols && names.find((k) => d.fields[k] && Array.isArray(d.cols[k]));
+      const fine = l.level !== "prov" && l.level !== "ccaa", m = fine && pick(D.exM), p = pick(D.exP);
+      const ds = m ? "munis" : p ? "provs" : null, y = m || p;
+      return ds ? { ds, x: y === "pop" ? "dens" : "pop", y } : null;
+    }
+    // short desktop windows cut the caveat to two lines (r3-acabado.css): there it is a button that shows it whole
+    const SHORT = window.matchMedia("(max-height: 1000px) and (min-width: 901px) and (min-height: 501px)");
+    let roveSync = null; // U.rove's sync for the legend's controls
+    function fitNote() {
+      const n = $("legend").querySelector(".legend-note");
+      if (!n) return;
+      const open = n.classList.contains("open");
+      if (SHORT.matches && (open || n.scrollHeight > n.clientHeight + 1)) {
+        n.setAttribute("role", "button");
+        n.setAttribute("aria-expanded", String(open));
+        if (!n.hasAttribute("tabindex")) n.tabIndex = -1;
+      } else {
+        n.classList.remove("open");
+        ["role", "aria-expanded", "tabindex"].forEach((a) => n.removeAttribute(a));
+      }
+      if (roveSync) roveSync();
+    }
+    function openNote(n) {
+      if (n.getAttribute("role") !== "button") return;
+      n.setAttribute("aria-expanded", String(n.classList.toggle("open")));
+      A.fitLensPanel();
+    }
+    if (SHORT.addEventListener) SHORT.addEventListener("change", () => { fitNote(); A.fitLensPanel(); });
+    /** opened with ⓘ and taller than its box (phone landscape): a fade at its foot while there is more below */
+    function fade() {
+      const lg = $("legend");
+      lg.classList.toggle("ov-b", lg.classList.contains("expanded") && lg.scrollHeight - lg.scrollTop - lg.clientHeight > 4);
+    }
+    $("legend").addEventListener("scroll", fade, { passive: true });
+
+    let exShown = false; // the legend on show offers the Explorer
+    // explorer_munis comes after the map: a lens whose variable only that table has gets its link then
+    document.addEventListener("taifas:munis", () => { if (S.lens && !exShown && exTarget(S.lens)) renderLegend(); });
+
     function renderLegend() {
       clearRange();
       const l = S.lens, sc = A.scaleFor(l);
       let body = "";
       if (!sc) {
         const cov = enums.cover || [];
+        // the «caminos» layer of the map (map.js draws geo.roads, geo.rail and geo.ave from 10 px): named only if the data brings them
+        const geo = (A.DATA || {}).geo || {};
+        const ways = (geo.roads ? `<span><b style="color:#a5693f">━</b> carretera</span>` : "") + (geo.rail ? `<span>┼ ferrocarril</span>` : "") +
+          (geo.ave ? `<span><b style="color:#d4453d">╍</b> AVE</span>` : "");
         body = `<div class="legend-cats">${cov.map((c, i) => `<span><i style="background:${U.COVER_COLORS[i] || "#888"}"></i><em>${U.esc(c)}</em></span>`).join("")}</div>` +
-          `<div class="legend-key"><span>▲ montaña</span><span>⌒ colinas</span><span><b style="color:#5aa3d6">━</b> ríos</span><span>┅ provincias</span><span>━ CCAA</span></div>`;
+          `<div class="legend-key"><span>▲ montaña</span><span>⌒ colinas</span><span><b style="color:#5aa3d6">━</b> ríos</span><span>┅ provincias</span><span>━ CCAA</span>${ways}</div>`;
       } else if (sc.type === "cat") {
         body = `<div class="legend-cats">${sc.cats.map((c) => `<span><i style="background:${c.color}"></i><em>${U.esc(c.label)}</em></span>`).join("")}</div>`;
       } else {
@@ -148,26 +213,45 @@
           (better ? `<div class="legend-better">${better}</div>` : "");
       }
       const hasNull = sc && sc.nValid < cols.x.length, off = l !== baseLens() && !!l.field;
+      const g = U.GRAIN && U.GRAIN[l.level], desc = descText(l), note = noteText(l, g), ex = exTarget(l);
+      exShown = !!ex;
+      const links = (A.openAlmanac ? `<button type="button" class="legend-link" data-go="alm">Cómo se calcula</button>` : "") +
+        (ex ? `<button type="button" class="legend-link" data-go="ex">Abrir en el Explorador</button>` : "");
       $("legend").innerHTML = `<button class="legend-toggle" type="button" aria-label="Detalles">ⓘ</button>` +
         `<div class="legend-head${off ? " with-off" : ""}"><h3>${U.esc(l.label)}</h3><span class="legend-nav">` +
         `<button type="button" class="legend-step" data-step="-1" title="Lente anterior (Mayús+L)" aria-label="Lente anterior">◀</button>` +
         `<button type="button" class="legend-step" data-step="1" title="Lente siguiente (L)" aria-label="Lente siguiente">▶</button>` +
         (off ? `<button type="button" class="legend-off" title="Quitar la lente y volver a ${U.esc(baseLens().label)}" aria-label="Volver a ${U.esc(baseLens().label)}">×</button>` : "") +
         `</span></div>` +
-        (l.desc ? `<div class="desc">${U.esc(l.desc)}</div>` : "") + body +
+        (g ? `<div class="legend-grain">Dato ${U.esc(g[1])}</div>` : "") +
+        (desc ? `<div class="desc">${U.esc(desc)}</div>` : "") + body +
         (sc && sc.zeroColor ? `<div class="null-key"><i style="background:${sc.zeroColor}"></i> cero</div>` : "") +
         (hasNull ? `<div class="null-key"><i></i> sin dato</div>` : "") +
+        (note ? `<div class="legend-note" title="${U.esc(note)}">${U.esc(note)}</div>` : "") +
+        (links ? `<div class="legend-links">${links}</div>` : "") +
         (l.source ? `<div class="src" title="${U.esc(l.source)}">${U.esc(l.source)}</div><div class="legend-src-short">${U.esc(shortSource(l.source, l.desc))}</div>` : "");
       fitTitle();
+      fitNote();
       A.fitLensPanel();
+      fade();
       const tg = $("legend").querySelector(".legend-toggle");
-      tg.addEventListener("click", () => $("legend").classList.toggle("expanded"));
+      tg.addEventListener("click", () => { $("legend").classList.toggle("expanded"); fade(); });
+      const nt = $("legend").querySelector(".legend-note");
+      if (nt) {
+        nt.addEventListener("click", () => openNote(nt));
+        nt.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openNote(nt); } });
+      }
       $("legend").querySelectorAll(".legend-step, .legend-off").forEach((b) => b.addEventListener("click", () => {
         const step = +b.dataset.step || 0, refocus = document.activeElement === b;
         if (step) stepLens(step); else A.setLens(baseLens().key);
         // the legend was redrawn: keep the keyboard on the same arrow
         const again = refocus && step && $("legend").querySelector(`.legend-step[data-step="${step}"]`);
         if (again) again.focus();
+      }));
+      $("legend").querySelectorAll(".legend-link").forEach((b) => b.addEventListener("click", () => {
+        if (b.dataset.go === "alm") { if (A.openAlmanac) A.openAlmanac(l.group === "base" ? "terreno" : "lentes"); return; }
+        const t = exTarget(S.lens); // asked again: explorer_munis may have come meanwhile
+        if (t) T.explorer.show(t);
       }));
       const ticks = $("legend").querySelector(".legend-ticks");
       if (tickRO) tickRO.disconnect();
@@ -251,6 +335,8 @@
     document.addEventListener("pointerdown", (e) => {
       if (range && !range.el.contains(e.target)) clearRange();
     }, true);
+    // its buttons (◀ ▶ ×, the cut caveat, the two links; ⓘ on phones) are one Tab stop: the arrows walk them
+    if (U.rove) roveSync = U.rove($("legend"), "button, .legend-note[role=button]");
 
     return { renderLegend };
   };

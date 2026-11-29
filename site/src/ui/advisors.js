@@ -298,6 +298,7 @@
     }
 
     // ---------------------------------------------------------------- setup
+    let openK = null; // the advisor the panel shows (S.advisor is cleared as it closes)
     function setupAdvisors() {
       renderAdvisorBar();
       const pick = (e) => {
@@ -307,7 +308,7 @@
         if (S.advisor === k && !U.isMobile()) { A.closeSheet("advisorPanel"); return; }
         // the panel may open right under the resting mouse (the dock moves aside): no row lights up until it moves
         still = e.detail > 0 ? { x: e.clientX, y: e.clientY } : null;
-        S.advisor = k;
+        S.advisor = openK = k;
         renderAdvisorBar();
         renderAdvisor();
         A.openSheet("advisorPanel");
@@ -320,6 +321,8 @@
       $("advisorBar").addEventListener("click", pick);
       // a narrow dock (city view open) scrolls sideways: fade the edge that has more advisors behind it
       const bar = $("advisorBar");
+      // the dock is one Tab stop (the advisor on show, else the first); ← → walk it
+      if (U.rove) U.rove(bar, ".adv-btn", { current: () => bar.querySelector(".adv-btn.on") });
       const cue = () => {
         const o = bar.scrollWidth - bar.clientWidth;
         bar.classList.toggle("ov-l", o > 2 && bar.scrollLeft > 2);
@@ -358,6 +361,12 @@
       body.addEventListener("focusout", () => hover(null));
       // the map under the mouse marks the rows of its province
       M.on("hover", (i) => markProv(i));
+      // the keyboard inside the panel when it closes (×, Esc) goes back to the avatar that opened it, not to the page's start
+      const ap0 = $("advisorPanel");
+      let focusIn = false;
+      ap0.addEventListener("focusin", () => { focusIn = true; });
+      ap0.addEventListener("focusout", (e) => { if (e.relatedTarget) focusIn = ap0.contains(e.relatedTarget); });
+      document.addEventListener("pointerdown", (e) => { if (!ap0.contains(e.target)) focusIn = false; }, true);
       // the panel closed (×, Esc, the same avatar, a link): the lens it painted goes, and so do its label and tab
       new MutationObserver(() => {
         const ap = $("advisorPanel");
@@ -366,7 +375,10 @@
           clearTimeout(hovT);
           if (hovJ >= 0) setHov(-1); // a row's light goes with the panel; the place it flew to stays lit
           if (S.advisor == null) { unpaint(); lit = null; }
-        }
+          const ae = document.activeElement, back = focusIn && openK && $("advisorBar").querySelector(`.adv-btn[data-k="${CSS.escape(openK)}"]`);
+          if (back && back.getClientRects().length && (!ae || ae === document.body || ap.contains(ae))) back.focus({ preventScroll: true });
+          focusIn = false;
+        } else if (S.advisor) openK = S.advisor;
         if (ap.dataset.level !== "peek") hideTab();
       }).observe($("advisorPanel"), { attributes: true, attributeFilter: ["class", "data-level"] });
       M.on("view", onView);
@@ -382,7 +394,11 @@
         (picker && role ? `<span class="ar">${role}</span>` : "") + `</button>`;
     }
     function renderAdvisorBar() {
+      // the keyboard stays on the avatar it chose (the dock is drawn again)
+      const fo = document.activeElement, had = fo && $("advisorBar").contains(fo) && fo.dataset.k;
       $("advisorBar").innerHTML = DATA.advisors.map((a) => advisorHTML(a, false)).join("");
+      const back = had && $("advisorBar").querySelector(`.adv-btn[data-k="${CSS.escape(had)}"]`);
+      if (back) back.focus({ preventScroll: true });
       const pk = $("advPicker");
       pk.innerHTML = DATA.advisors.map((a) => advisorHTML(a, true)).join("");
       // phones: once an advisor is chosen the grid folds into a strip of one row, the chosen one in sight

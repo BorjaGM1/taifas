@@ -7,9 +7,14 @@
   let D = {}; // {munis: {fields, cols}, provs: {...}}
   let hooks = {};
   // omit: codes left out of the table, the plot and ρ (E.show: the Cuñado's 50 provinces); any change of axis or dataset ends it
-  const st = { ds: "munis", x: null, y: null, logX: false, logY: false, sortKey: null, sortDir: -1, q: "", hot: -1, omit: null };
+  // minPop: the size filter (municipalities only): rows under it leave the table, the plot and ρ alike
+  const st = { ds: "munis", x: null, y: null, logX: false, logY: false, sortKey: null, sortDir: -1, q: "", hot: -1, omit: null, minPop: 0 };
+  const SIZES = [[0, "Todos", "Todos los municipios"], [1000, "≥ 1.000", "Solo municipios de 1.000 habitantes o más"], [20000, "≥ 20.000", "Solo municipios de 20.000 habitantes o más (las ciudades)"]];
   let rows = []; // filtered + sorted row indices
   let inFilter = null; // Uint8Array for current filter
+  let skip = null, nBase = 0; // Uint8Array: rows left out by the size filter (null: none); nBase: rows that remain
+  let pending = null; // a show() for a dataset that has not arrived yet (explorer_munis.json loads after the map): E.addData applies it
+  let wantDs = "munis", userDs = false; // the dataset to open on once it is here, unless the user picked one
   let el = {};
   let plot = null; // {pts: Float32Array sx,sy per row, grid}
   let provNames = {};
@@ -28,18 +33,38 @@
       canvas: document.getElementById("exCanvas"), tip: document.getElementById("exTip"), plot: document.getElementById("exPlot"),
       dsBtns: document.querySelectorAll("#exDataset button"),
     };
+    // R3: what each axis measures (under the ρ line) and the size filter (beside the name filter), made here
+    el.defs = document.createElement("div");
+    el.defs.className = "ex-defs"; el.defs.id = "exDefs";
+    el.corr.insertAdjacentElement("afterend", el.defs);
+    // cut to one line each when they do not fit (the whole text in the title); a click or tap shows them whole
+    el.defs.addEventListener("click", () => { st.defsOpen = !st.defsOpen; el.defs.classList.toggle("open", st.defsOpen); markDefs(); });
+    el.size = document.createElement("div");
+    el.size.className = "seg ex-size"; el.size.id = "exSize";
+    el.size.setAttribute("role", "group"); el.size.setAttribute("aria-label", "Tamaño del municipio");
+    el.size.innerHTML = SIZES.map(([v, l, t]) => `<button type="button" data-min="${v}" title="${U.esc(t)}">${U.esc(l)}${v ? '<span class="ex-hab"> hab</span>' : ""}</button>`).join("");
+    el.search.insertAdjacentElement("afterend", el.size);
+    el.size.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b || +b.dataset.min === st.minPop) return;
+      st.minPop = +b.dataset.min;
+      syncSize();
+      applyFilter();
+    });
     if (D.provs && D.provs.cols) D.provs.cols.code.forEach((c, i) => (provNames[c] = D.provs.cols.name[i]));
     Object.assign(provNames, hooks.provNames || {});
     const saved = U.lsGet("explorer", null);
     if (saved) Object.assign(st, saved, { q: "", hot: -1 });
+    if (!SIZES.some(([v]) => v === st.minPop)) st.minPop = 0;
+    wantDs = st.ds === "provs" ? "provs" : "munis";
     if (!D[st.ds]) st.ds = D.munis ? "munis" : "provs";
     const tbl = document.getElementById("exTable");
     if (tbl) { tbl.setAttribute("role", "table"); tbl.setAttribute("aria-label", "Tabla del explorador"); }
     const seg = document.getElementById("exDataset");
     if (seg) { seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "Conjunto de datos"); }
     el.dsBtns.forEach((b) => {
-      if (!D[b.dataset.ds]) b.disabled = true;
-      b.addEventListener("click", () => { if (D[b.dataset.ds]) { st.ds = b.dataset.ds; st.sortKey = null; st.omit = null; setupDataset(); } });
+      if (!D[b.dataset.ds]) { b.disabled = true; b.title = "Los datos aún no han llegado"; }
+      b.addEventListener("click", () => { if (D[b.dataset.ds]) { userDs = true; pending = null; st.ds = b.dataset.ds; st.sortKey = null; st.omit = null; setupDataset(); } });
     });
     const axisChanged = () => {
       // a sort on a column that is no longer shown would be invisible
@@ -79,31 +104,79 @@
       tapArmed = -1;
       pick(i);
     });
-    window.addEventListener("resize", () => { if (opened) { readRowH(); drawPlot(); renderRows(); } });
+    window.addEventListener("resize", () => { if (opened) { readRowH(); fitHead(); markDefs(); drawPlot(); renderRows(); } });
+    // R3: the web fonts may land after the explorer opened (a link with e=1 / ex=): the canvas keeps the fallback letters it
+    // was drawn with, and the heads were fitted to them. Redo both
+    if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => { if (opened) { fitHead(); markDefs(); drawPlot(); } });
     setupDataset();
   };
 
-  E.open = function () { opened = true; el.root.hidden = false; readRowH(); renderHead(); requestAnimationFrame(() => { drawPlot(); renderRows(); }); };
+  E.open = function () { opened = true; el.root.hidden = false; readRowH(); renderHead(); markDefs(); requestAnimationFrame(() => { drawPlot(); renderRows(); }); };
   E.close = function () { opened = false; el.root.hidden = true; el.tip.hidden = true; tapArmed = -1; setHot(-1); if (st.omit) { st.omit = null; applyFilter(); } };
   E.isOpen = () => opened;
   /** open the explorer on a dataset and two axes, the table sorted by y (the advisors: «Demuéstramelo», «Ver las 52»).
    * o = {ds, x, y, omit}: omit lists codes left out of the table, the plot and ρ (Ceuta and Melilla for the Cuñado's 50) */
   E.show = function (o) {
+    // R3: also the link's string (ex=, E.state()): «<conjunto>,<x>,<y>,<logX><logY>,<orden>[,<tamaño>]»
+    if (typeof o === "string") o = parseState(o);
     o = o || {};
-    if (!el.root) return false;
+    if (!el.root || !ds()) return false;
+    // a dataset still on its way (explorer_munis.json loads after the map): open now, and show it when it arrives
+    pending = o.ds && !D[o.ds] ? o : null;
     if (o.ds && D[o.ds]) st.ds = o.ds;
     const f = numericFields();
     if (o.x && f.includes(o.x)) st.x = o.x;
     if (o.y && f.includes(o.y)) st.y = o.y;
     st.sortKey = null; st.q = ""; el.search.value = "";
-    st.omit = Array.isArray(o.omit) && o.omit.length && ds().cols.code ? new Set(o.omit.map(String)) : null;
-    setupDataset();
+    st.minPop = SIZES.some(([v]) => v === o.minPop) ? o.minPop : 0; // a view asked for whole (a sheet's «ver los N municipios») sees them all
+    // only codes this dataset has (a link may carry any): none left, no omission
+    const codes = ds().cols.code ? new Set(ds().cols.code.map(String)) : null;
+    const om = Array.isArray(o.omit) && codes ? o.omit.map(String).filter((c) => codes.has(c)) : [];
+    st.omit = om.length ? new Set(om) : null;
+    // o.sort: «-unemp» from the highest, «name» from A; only a column on screen (Nombre, the second one, X or Y)
+    const sk = typeof o.sort === "string" ? o.sort.replace(/^-/, "") : "";
+    const cols = ["name", "prov", st.x, st.y];
+    if (sk && cols.includes(sk) && !(sk === st.y && o.sort[0] === "-")) { st.sortKey = sk; st.sortDir = o.sort[0] === "-" ? -1 : 1; }
+    setupDataset(o.log);
     if (!opened) {
       // the same door as the top bar's button (ui/explorer-link.js makes room for it), as a link's e=1 does
       const b = document.getElementById("btnExplorer");
       if (b && !b.hidden) b.click(); else E.open();
     }
     return true;
+  };
+  /** R3: the explorer as the link carries it (ex=): «<conjunto>,<x>,<y>,<logX><logY>,<orden>», orden «-k» from the highest;
+   * then, only while they are on, the size filter (1000 or 20000) and the rows left out («x51-52»: the Cuñado's 50
+   * provinces, so whoever opens the link sees the same n and ρ). E.show takes it back */
+  E.state = function () {
+    if (!ds() || !st.x || !st.y) return "";
+    const k = st.sortKey || st.y, dir = st.sortKey ? st.sortDir : -1;
+    const s = [st.ds, st.x, st.y, (st.logX ? "1" : "0") + (st.logY ? "1" : "0"), (dir < 0 ? "-" : "") + k];
+    if (sizeMin()) s.push(st.minPop);
+    if (st.omit) s.push("x" + [...st.omit].join("-"));
+    return s.join(",");
+  };
+  function parseState(s) {
+    const p = String(s || "").split(",");
+    if (p.length < 3 || !/^(munis|provs)$/.test(p[0])) return null;
+    const o = { ds: p[0], x: p[1], y: p[2], minPop: 0 };
+    if (/^[01]{2}$/.test(p[3] || "")) o.log = [p[3][0] === "1", p[3][1] === "1"];
+    if (/^-?[A-Za-z_]\w*$/.test(p[4] || "")) o.sort = p[4];
+    p.slice(5).forEach((q) => {
+      if (SIZES.some(([v]) => v && v === +q)) o.minPop = +q;
+      else if (/^x\d{1,5}(-\d{1,5}){0,59}$/.test(q)) o.omit = q.slice(1).split("-");
+    });
+    return o;
+  }
+  /** R3: a dataset that arrived after the map (app.js fires «taifas:munis» when explorer_munis.json is in) */
+  E.addData = function (k, data) {
+    if (!el.root || !data || !data.cols || D[k]) return;
+    D[k] = data;
+    el.dsBtns.forEach((b) => { if (b.dataset.ds === k) { b.disabled = false; b.removeAttribute("title"); } });
+    const p = pending;
+    pending = null;
+    if (p && p.ds === k) E.show(p);
+    else if (!userDs && !opened && wantDs === k && st.ds !== k) { st.ds = k; setupDataset(); }
   };
   /** «sin Ceuta ni Melilla»: the names of the omitted rows */
   function omitWords() {
@@ -171,8 +244,10 @@
       if (lab) lab.title = neg ? "Hay valores negativos: la escala logarítmica no aplica" : "Escala logarítmica (oculta los valores ≤ 0)";
     });
   }
-  function setupDataset() {
+  /** log: [logX, logY] from a link (E.show); otherwise each axis takes its default */
+  function setupDataset(log) {
     el.dsBtns.forEach((b) => { b.classList.toggle("on", b.dataset.ds === st.ds); b.setAttribute("aria-pressed", String(b.dataset.ds === st.ds)); });
+    syncSize();
     const f = numericFields();
     const d = ds();
     const opt = (k) => { const u = unitLabel(d.fields[k]); const lab = (d.fields[k].label || k).replace(u === "%" ? / \(cuota\)$/ : /$^/, ""); return `<option value="${U.esc(k)}">${U.esc(lab)}${u ? " (" + U.esc(u) + ")" : ""}</option>`; };
@@ -184,21 +259,72 @@
     if (!f.includes(st.x)) st.x = f.includes("pop") ? "pop" : f[0];
     if (!f.includes(st.y) || st.y === st.x) st.y = f.find((k) => k !== st.x && /income|renta/i.test(k)) || f.find((k) => k !== st.x) || f[0];
     el.x.value = st.x; el.y.value = st.y;
-    if (!st._userLog) { st.logX = skewed(st.x); st.logY = skewed(st.y); }
+    if (st.sortKey && !["name", "prov", st.x, st.y].includes(st.sortKey)) st.sortKey = null;
+    if (log) { st.logX = log[0]; st.logY = log[1]; } else if (!st._userLog) { st.logX = skewed(st.x); st.logY = skewed(st.y); }
     syncLogBoxes();
     st.hot = -1;
     applyFilter();
   }
-  function refresh() { save(); sortRows(); renderHead(); renderRows(); drawPlot(); /* drawPlot also writes the caption */ }
+  function refresh() { save(); sortRows(); renderHead(); renderRows(); drawPlot(); /* drawPlot also writes the caption */ renderDefs(); }
+
+  // ---------------------------------------------------------------- R3: size filter and what each axis measures
+  /** the size filter in force: municipalities only (every province passes 20.000) */
+  function sizeMin() { return st.ds === "munis" && ds() && ds().cols.pop ? st.minPop : 0; }
+  function syncSize() {
+    if (!el.size) return;
+    el.size.hidden = !(st.ds === "munis" && ds() && ds().cols.pop);
+    el.size.querySelectorAll("button").forEach((b) => { const on = +b.dataset.min === st.minPop; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+  }
+  function sizeWords() { return st.minPop >= 20000 ? "solo ciudades (20.000 hab o más)" : "solo municipios de 1.000 hab o más"; }
+  // what is counted, for OpenStreetMap counts that arrive with no desc (work/scripts/osm/fetch.py: amenity=bar|pub|biergarten;
+  // place_of_worship + religion=christian). The data's own desc wins as soon as it has one
+  const OWN_DESC = {
+    bars: "Bares, pubs y cervecerías mapeados en OpenStreetMap; es un mínimo: faltan los que nadie ha apuntado",
+    churches: "Iglesias, ermitas y demás templos cristianos mapeados en OpenStreetMap; es un mínimo",
+  };
+  /** a field's definition and source; a rate with no words of its own («barsPer10k») borrows those of its count («bars») */
+  function defOf(k) {
+    const d = ds(), f = (d.fields || {})[k] || {};
+    let desc = String(f.desc || "").trim();
+    const base = k.replace(/Per\d\w*$/, "");
+    if (!desc) desc = OWN_DESC[k] || OWN_DESC[base] || "";
+    if (!desc && base !== k && d.fields[base]) desc = String(d.fields[base].desc || "").trim();
+    // notes for the data's makers, not for readers: «Cuota nacional en nat.bizSh_ind.»; «(0-1)» on a share shown as %
+    desc = desc.replace(/\s*[^.]*\bnat\.\w+[^.]*\.?/g, "");
+    if (f.unit === "fracción") desc = desc.replace(/\s*\(0-1\)/, "");
+    const osm = (s) => s.replace(/\bOSM\b/g, "OpenStreetMap");
+    return { label: f.label || k, desc: osm(desc), source: osm(String(f.source || "").trim()) };
+  }
+  function renderDefs() {
+    if (!el.defs || !ds()) return;
+    el.defs.innerHTML = [["X", st.x], ["Y", st.y]].map(([ax, k]) => {
+      const f = defOf(k), parts = [f.label, f.desc, f.source].filter(Boolean);
+      const txt = parts.join(" · ");
+      // a definition that starts with the label says it once: «Renta neta media por persona (ADRH)», not the label twice
+      const same = f.desc && f.desc.toLowerCase().startsWith(f.label.toLowerCase());
+      return `<div class="ex-def" title="${U.esc(same ? [f.desc, f.source].filter(Boolean).join(" · ") : txt)}"><b>${ax}</b> <span class="ex-dl">${U.esc(f.label)}</span>` +
+        (same ? U.esc(f.desc.slice(f.label.length)) : f.desc ? ` · <span class="ex-dd">${U.esc(f.desc)}</span>` : "") + (f.source ? ` · <span class="ex-ds">${U.esc(f.source)}</span>` : "") + `</div>`;
+    }).join("");
+    markDefs();
+  }
+  /** R3: definitions cut to one line each get «más ▾» (CSS): a tap shows them whole, «menos ▴» folds them */
+  function markDefs() {
+    if (!el.defs || !opened) return;
+    el.defs.classList.toggle("cut", !!st.defsOpen || [...el.defs.children].some((d) => d.scrollWidth > d.clientWidth + 1));
+  }
 
   function applyFilter() {
     const d = ds();
     const names = d.cols.name || [];
     const nrows = names.length;
     const q = U.norm(st.q), om = st.omit && d.cols.code ? st.omit : null;
+    const mp = sizeMin(), pc = mp ? d.cols.pop : null;
     inFilter = new Uint8Array(nrows);
+    skip = mp ? new Uint8Array(nrows) : null;
+    nBase = nrows;
     rows = [];
     for (let i = 0; i < nrows; i++) {
+      if (mp && !(pc[i] >= mp)) { skip[i] = 1; nBase--; continue; }
       if (om && om.has(String(d.cols.code[i]))) continue;
       if (!q || U.norm(names[i]).includes(q) || (d.cols.code && String(d.cols.code[i]).startsWith(q))) { inFilter[i] = 1; rows.push(i); }
     }
@@ -228,9 +354,11 @@
     st.sortKeyShown = k; st.sortDirShown = dir;
   }
   function numOr(col, i) { const v = col ? col[i] : null; return typeof v === "number" ? v : -Infinity; }
+  /** the second column: a municipality's province; a province's autonomous community (its code without one) */
+  const ccaaOf = () => st.ds === "provs" && ds().cols.ccaa;
   function provCol() {
     const d = ds();
-    if (st.ds === "provs") return d.cols.code;
+    if (st.ds === "provs") return ccaaOf() ? d.cols.ccaa.map((c) => (hooks.ccaaNames || {})[c] || c) : d.cols.code;
     return (d.cols.prov || []).map((p) => provNames[p] || p);
   }
 
@@ -238,12 +366,14 @@
     const d = ds();
     const fx = d.fields[st.x] || {}, fy = d.fields[st.y] || {};
     const short = (f, k) => { const u = unitLabel(f); return (f.label || k) + (u && u.length <= 8 ? ` (${u})` : ""); };
-    const cols = [["name", "Nombre", ""], ["prov", st.ds === "provs" ? "Código" : "Provincia", ""], [st.x, short(fx, st.x), "num"], [st.y, short(fy, st.y), "num"]];
+    const cols = [["name", "Nombre", ""], ["prov", st.ds === "provs" ? (ccaaOf() ? "Comunidad" : "Código") : "Provincia", ""], [st.x, short(fx, st.x), "num"], [st.y, short(fy, st.y), "num"]];
     el.thead.setAttribute("role", "row");
+    // R3: the label in its own box, clamped to three lines (two similar variables stay apart); the arrow rides at the end
+    // of its last line, as before, so it takes no width from the words (fitHead keeps it inside the three lines)
     el.thead.innerHTML = cols.map(([k, l, c]) => {
       const on = (st.sortKeyShown || st.sortKey) === k, up = (st.sortDirShown || st.sortDir) > 0;
-      const arrow = on ? (up ? " ▲" : " ▼") : "";
-      return `<div class="${c}" role="columnheader" aria-sort="${on ? (up ? "ascending" : "descending") : "none"}" title="${U.esc(l)}"><button type="button" class="ex-sort" data-k="${U.esc(k)}">${U.esc(l)}${arrow}</button></div>`;
+      const arrow = on ? `<span class="ex-arr" aria-hidden="true"> ${up ? "▲" : "▼"}</span>` : "";
+      return `<div class="${c}" role="columnheader" aria-sort="${on ? (up ? "ascending" : "descending") : "none"}" title="${U.esc(l)}"><button type="button" class="ex-sort" data-k="${U.esc(k)}"><span class="ex-hl" lang="es">${U.esc(l)}${arrow}</span></button></div>`;
     }).join("");
     el.thead.querySelectorAll(".ex-sort").forEach((h) => h.addEventListener("click", () => {
       const k = h.dataset.k;
@@ -254,7 +384,33 @@
       if (again) again.focus();
     }));
     const touch = window.matchMedia && window.matchMedia("(hover: none)").matches;
-    el.count.textContent = `${U.fmt(rows.length)} filas` + (st.q ? ` (filtrado: «${st.q}»)` : "") + (st.omit ? ` (${omitWords()})` : "") + (touch ? " · toca para volar" : " · pasa el ratón para ver en el mapa, clic para volar");
+    el.count.textContent = `${U.fmt(rows.length)} filas` + (sizeMin() ? ` · ${sizeWords()}` : "") + (st.q ? ` (filtrado: «${st.q}»)` : "") + (st.omit ? ` (${omitWords()})` : "") + (touch ? " · toca para volar" : " · pasa el ratón para ver en el mapa, clic para volar");
+    fitHead();
+  }
+  /** R3: an X or Y head too long for its three lines (CSS line-clamp) first drops the words it shares with the other one
+   * («…persona (€)» / «…hogar (€)»: two similar variables stay apart on a phone), then is cut at a word with «…» (Chrome
+   * puts line-clamp's own ellipsis past the edge of right-aligned text, out of sight). The title keeps the whole label */
+  function fitHead() {
+    if (!opened) return;
+    const hs = el.thead.querySelectorAll("div.num .ex-hl");
+    if (hs.length !== 2) return;
+    const ws = [...hs].map((h) => h.closest("[title]").title.split(" "));
+    let n = 0;
+    while (n < ws[0].length - 1 && n < ws[1].length - 1 && ws[0][n] === ws[1][n]) n++;
+    hs.forEach((h, j) => {
+      const t = h.firstChild, r = document.createRange(); // the label's text; the arrow, if any, follows it
+      const wide = () => { r.selectNodeContents(t); return [...r.getClientRects()].some((q) => q.width > h.clientWidth + 0.5); };
+      const fits = () => h.scrollHeight <= h.clientHeight + 1 && !wide();
+      // a word wider than the column («Aerogeneradores» on a phone) gets a real hyphen, in this head only: words never
+      // break blind, and words that fit on the next line are left whole. One that still sticks out is cut away below
+      const set = (s) => { t.nodeValue = s; h.classList.remove("hy"); if (wide()) h.classList.add("hy"); };
+      set(ws[j].join(" "));
+      if (!h.clientHeight || fits()) return;
+      // a leading «…» is glued to its word (U+2060) so it never sits alone on a line (a trailing one never breaks off)
+      const w = ws[j].slice(n), pre = n ? "…\u2060" : "";
+      set(pre + w.join(" "));
+      while (!fits() && w.length > 1) { w.pop(); set(pre + w.join(" ").replace(/[\s,;:(]+$/, "") + "…"); }
+    });
   }
 
   let provCache = null, provCacheDs = null;
@@ -269,7 +425,7 @@
     const fx = d.fields[st.x] || {}, fy = d.fields[st.y] || {};
     const cx = d.cols[st.x] || [], cy = d.cols[st.y] || [];
     if (!rows.length) {
-      el.rows.innerHTML = `<div class="ex-empty">${st.ds === "provs" ? "Ninguna provincia coincide" : "Ningún municipio coincide"} con «${U.esc(st.q)}»</div>`;
+      el.rows.innerHTML = `<div class="ex-empty">${st.ds === "provs" ? "Ninguna provincia coincide" : "Ningún municipio coincide"} con «${U.esc(st.q)}»${sizeMin() ? ` (${U.esc(sizeWords())})` : ""}</div>`;
       return;
     }
     // rows are re-created on scroll: keep the keyboard focus on the same row
@@ -293,10 +449,12 @@
     const xs = d.cols[st.x] || [], ys = d.cols[st.y] || [];
     const keep = (v, log) => typeof v === "number" && isFinite(v) && (!log || v > 0);
     const X = [], Y = [], om = st.omit && d.cols.code ? st.omit : null;
-    for (let i = 0; i < xs.length; i++) if (keep(xs[i], st.logX) && keep(ys[i], st.logY) && !(om && om.has(String(d.cols.code[i])))) { X.push(xs[i]); Y.push(ys[i]); }
+    for (let i = 0; i < xs.length; i++) if (keep(xs[i], st.logX) && keep(ys[i], st.logY) && !(om && om.has(String(d.cols.code[i]))) && !(skip && skip[i])) { X.push(xs[i]); Y.push(ys[i]); }
     const r = U.spearman(X, Y);
     const fx = d.fields[st.x] || {}, fy = d.fields[st.y] || {};
     const notes = [];
+    // R3: whom ρ counts. The size filter takes rows out of it; the name filter only picks rows in the table
+    if (st.q) notes.push(`ρ de todos, no solo de «${U.esc(st.q)}»`);
     if (plotInfo.hidden) notes.push(`${U.fmt(plotInfo.hidden)} ocultos (≤ 0) en escala log`);
     if (plotInfo.outside) notes.push(`${U.fmt(plotInfo.outside)} fuera de escala (▸ en el borde)`);
     if (st.omit) notes.push(U.esc(omitWords()));
@@ -311,13 +469,13 @@
       : a > 0.2 ? ["Algo asoma, pero flojito. Y correlación no implica causalidad, cuñado.", "Una relación débil: ni para un titular. Correlación no implica causalidad."]
       : ["Aquí no hay nada que ver. Ni causalidad ni casi correlación, cuñado.", "Ni fu ni fa. Y recuerda: correlación no implica causalidad."];
     const q = quips[(Math.abs(Math.round(r.rho * 1000)) + st.x.length) % quips.length];
-    el.corr.innerHTML = `Spearman ρ(${U.esc(fx.label || st.x)}, ${U.esc(fy.label || st.y)}) = <b>${r.rho.toFixed(2).replace(".", ",")}</b> · ${strength}${a > 0.2 ? " " + sign : ""} · n = ${U.fmt(r.n)}${note} · <em>${q}</em>`;
+    el.corr.innerHTML = `Spearman ρ(${U.esc(fx.label || st.x)}, ${U.esc(fy.label || st.y)}) = <b>${r.rho.toFixed(2).replace(".", ",")}</b> · ${strength}${a > 0.2 ? " " + sign : ""} · n = ${U.fmt(r.n)}${sizeMin() ? ", " + U.esc(sizeWords()) : ""}${note} · <em>${q}</em>`;
   }
 
   // ---------------------------------------------------------------- scatter
   function domain(vals, log) {
     const v = [];
-    for (const x of vals) if (typeof x === "number" && isFinite(x) && (!log || x > 0)) v.push(log ? Math.log10(x) : x);
+    for (let i = 0; i < vals.length; i++) { const x = vals[i]; if (typeof x === "number" && isFinite(x) && (!log || x > 0) && !(skip && skip[i])) v.push(log ? Math.log10(x) : x); }
     v.sort((a, b) => a - b);
     if (!v.length) return [0, 1];
     let lo = U.quantile(v, 0.002), hi = U.quantile(v, 0.998);
@@ -381,7 +539,7 @@
     const N = xs.length;
     const P = new Float32Array(N * 2).fill(NaN);
     // with a filter, the matches are what matters: size them for how many there are, and make them pop
-    const nShown = inFilter ? rows.length : N;
+    const nShown = inFilter ? rows.length : nBase;
     const big = nShown > 2000;
     const rad = big ? 1.7 : inFilter ? 3.5 : 3.2;
     g.save();
@@ -391,7 +549,7 @@
     const TS = 5; // outlier marker: an open triangle on the frame, pointing outwards
     for (let i = 0; i < N; i++) {
       const vx = xs[i], vy = ys[i];
-      if (typeof vx !== "number" || typeof vy !== "number") continue;
+      if (typeof vx !== "number" || typeof vy !== "number" || (skip && skip[i])) continue;
       if ((st.logX && vx <= 0) || (st.logY && vy <= 0)) { hidden++; continue; }
       let x = tx(vx), y = ty(vy);
       const ox = x < m.l + 1 ? -1 : x > m.l + pw - 1 ? 1 : 0, oy = y < m.t + 1 ? -1 : y > m.t + ph - 1 ? 1 : 0;

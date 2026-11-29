@@ -4,16 +4,26 @@ window.T = window.T || {};
 (function (T) {
   const U = (T.U = {});
 
+  // the yields' own icons: <symbol id="yi-…"> of the sprite at the top of #app (index.html), one stroke in currentColor
+  // (espiga, yunque, maravedí, astrolabio, máscara, campana, concha, botijo). A <base> pointing elsewhere would send a
+  // bare "#yi-…" to that address: then the reference carries this page's own address
+  const yiRef = (function () {
+    try { const here = location.href.split("#")[0]; return document.baseURI.split("#")[0] === here ? "#" : here.replace(/&/g, "&amp;").replace(/"/g, "&quot;") + "#"; } catch (e) { return "#"; }
+  })();
+  const yi = (k) => `<svg class="yi" aria-hidden="true"><use href="${yiRef}yi-${k}"/></svg>`;
   U.YIELDS = [
-    { key: "food", label: "Comida", icon: "🌾" },
-    { key: "prod", label: "Producción", icon: "⚒️" },
-    { key: "gold", label: "Oro", icon: "💰" },
-    { key: "sci", label: "Ciencia", icon: "🔬" },
-    { key: "cult", label: "Cultura", icon: "🎭" },
-    { key: "faith", label: "Fe", icon: "🙏" },
-    { key: "tour", label: "Turismo", icon: "📸" },
-    { key: "joy", label: "Alegría", icon: "🎉" },
+    { key: "food", label: "Comida", icon: yi("food") },
+    { key: "prod", label: "Producción", icon: yi("prod") },
+    { key: "gold", label: "Oro", icon: yi("gold") },
+    { key: "sci", label: "Ciencia", icon: yi("sci") },
+    { key: "cult", label: "Cultura", icon: yi("cult") },
+    { key: "faith", label: "Fe", icon: yi("faith") },
+    { key: "tour", label: "Turismo", icon: yi("tour") },
+    { key: "joy", label: "Alegría", icon: yi("joy") },
   ];
+  /** how coarse a lens's figure is (lenses.json `level`), for the ones that are not by municipality or hexagon:
+   * [mark in the lens list, words in the legend] */
+  U.GRAIN = { prov: ["prov.", "por provincia"], ccaa: ["CC. AA.", "por comunidad autónoma"] };
   U.RESOURCE_ICONS = {
     "vino": "🍷", "aceite": "🫒", "jamón": "🍖", "jamon": "🍖", "pesca": "🐟", "naranjas": "🍊", "eólica": "🌬️", "eolica": "🌬️",
     "solar": "☀️", "nuclear": "☢️", "mina": "⛏️", "puerto": "⚓", "aeropuerto": "✈️", "castillo": "🏰", "queso": "🧀",
@@ -311,4 +321,42 @@ window.T = window.T || {};
   U.lsGet = function (k, d) { try { const v = localStorage.getItem("taifas:" + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } };
   U.lsSet = function (k, v) { try { localStorage.setItem("taifas:" + k, JSON.stringify(v)); } catch (e) { /* ignore */ } };
   U.isMobile = function () { return window.matchMedia("(max-width: 900px), (max-height: 500px)").matches; };
+
+  /** one Tab stop for a group of controls (roving tabindex): ← → ↑ ↓ move the focus among the visible ones, and Inicio /
+   * Fin too with opts.ends (only inside a .panel: elsewhere they move the map). The one focused last keeps tabindex 0;
+   * when it is gone (the group redrawn: picked up by itself) or hidden, opts.current() or the first visible one. A class
+   * on the box that swaps which ones show (the top bar's Tesoro / Líderes) is picked up too: a click that does not focus
+   * (Safari) would leave the stop on a hidden one and the group out of the Tab order.
+   * Returns sync(el): give el the group's Tab stop (after a change of the current one) */
+  U.rove = function (box, sel, opts) {
+    opts = opts || {};
+    if (!box) return function () {};
+    let last = null;
+    const shown = (b) => !b.disabled && b.getClientRects().length > 0 && getComputedStyle(b).visibility !== "hidden";
+    const items = () => Array.from(box.querySelectorAll(sel));
+    function sync(want) {
+      const list = items();
+      if (!list.length) return;
+      const vis = list.filter(shown), pool = vis.length ? vis : list; // all hidden (a closed sheet): keep one anyway
+      const t = [want, last, opts.current && opts.current()].find((b) => b && pool.includes(b)) || pool[0];
+      last = t;
+      list.forEach((b) => { b.tabIndex = b === t ? 0 : -1; });
+    }
+    box.addEventListener("keydown", (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+      const b = e.target.closest && e.target.closest(sel);
+      const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key] || (opts.ends && { Home: -2, End: 2 }[e.key]);
+      if (!b || !d || !box.contains(b)) return;
+      const vis = items().filter(shown), i = vis.indexOf(b), n = vis.length;
+      if (i < 0) return;
+      e.preventDefault(); // the map pans with the arrows
+      const to = vis[d === -2 ? 0 : d === 2 ? n - 1 : (i + d + n) % n];
+      sync(to);
+      to.focus();
+    });
+    box.addEventListener("focusin", (e) => { const b = e.target.closest && e.target.closest(sel); if (b && box.contains(b)) sync(b); });
+    if (window.MutationObserver) new MutationObserver(() => sync()).observe(box, { childList: true, attributes: true, attributeFilter: ["class", "hidden"] });
+    sync();
+    return sync;
+  };
 })(window.T);
