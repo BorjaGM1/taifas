@@ -322,7 +322,7 @@
 
     function secComo() {
       const m = meta(), me = m.method || {};
-      let h = `<p>Un mapa de estrategia por turnos… sin turnos: España pintada con <b>datos públicos reales</b>, traducidos al idioma de los juegos de conquistar el mundo. Los números son de verdad; el tono, medio en broma. Portugal y Francia no entran en la rejilla: allí hay dragones y franceses, respectivamente.</p>`;
+      let h = `<p>España como un mapa de <i>Civilization VI</i>: casillas hexagonales con sus rendimientos, recursos y maravillas. Solo que aquí todo sale de <b>datos públicos reales</b> y cada cifra lleva su fuente. Portugal y Francia no entran en la rejilla: allí hay dragones y franceses, respectivamente.</p>`;
       if (me.grid && me.grid.text) h += `<h4>La rejilla</h4><p>${esc(me.grid.text)}</p>`;
       if (me.cities && me.cities.text) {
         h += `<h4>Qué es una ciudad</h4><p>${esc(me.cities.text)}</p>`;
@@ -339,7 +339,7 @@
 
     function secRendimientos() {
       const m = meta(), parts = m.howYieldsParts || {}, how = m.howYields || {};
-      let h = `<p>Cada casilla tiene ocho rendimientos, como en los juegos de estrategia: valores enteros de 0 a 12 sacados de los datos reales. Son una traducción lúdica para leer el mapa como un juego, no un indicador oficial.</p>`;
+      let h = `<p>Cada casilla tiene ocho rendimientos: los seis de <i>Civilization VI</i> (Comida, Producción, Oro, Ciencia, Cultura y Fe) más dos de la casa, Turismo y Alegría. Son enteros de 0 a 12 calculados solo con datos reales; abajo está qué dato pesa cuánto en cada uno. La receta (qué datos entran y con qué peso) es nuestra, no un indicador oficial.</p>`;
       if (how.escala) h += `<p class="alm-sober">${esc(how.escala)}</p>`;
       const rows = U.YIELDS.map((y) => {
         const p = Array.isArray(parts[y.key]) ? parts[y.key].filter((c) => c && typeof c.weight === "number") : [];

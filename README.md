@@ -3,7 +3,7 @@
 España en hexágonos: datos públicos reales con alma de juego de estrategia.
 
 Un mapa de España en 5.893 casillas hexagonales, pintado con 38 fuentes públicas (INE, IGN, AEMET, Eurostat,
-OpenStreetMap, Wikidata…) y contado en el idioma de los juegos de conquistar el mundo: lentes, rendimientos, recursos,
+OpenStreetMap, Wikidata…) y contado como un mapa de Civilization VI: lentes, rendimientos, recursos,
 maravillas y asesores. Los números son de verdad y cada uno lleva su fuente. Inspirado en
 [usaciv](https://karpathy.ai/usaciv/), de Andrej Karpathy.
 

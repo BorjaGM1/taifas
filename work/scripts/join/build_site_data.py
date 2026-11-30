@@ -2307,7 +2307,7 @@ METHOD = {
              "origin": {"q": 0, "r": 0, "hex": _origin, "label": "Puerta del Sol (Kilómetro Cero)"},
              "text": f"España en {fmtk(N)} hexágonos de 10 km entre lados opuestos ({fmtk(HEX_KM2, 1)} km² cada uno), dibujados en la proyección "
                      f"EPSG:3035 (ETRS89 / LAEA Europa), que conserva las superficies. Un hexágono entra si al menos el 40 % de sus puntos de "
-                     f"muestra cae en un municipio español; {fmtk(_forced)} islotes y enclaves (Ceuta, Melilla, Llívia, Cabrera...) entran con menos. "
+                     f"muestra cae en un municipio español; {fmtk(_forced)} islotes y enclaves que no llegan a ese 40 % (Ceuta, Melilla, Llívia, Cabrera...) tienen su hexágono igualmente. "
                      f"El hexágono (0, 0) es el de la Puerta del Sol, el Kilómetro Cero. Canarias ({fmtk(_ncan)} hexágonos) va en su recuadro, "
                      "movida un número entero de hexágonos."},
     "cities": {"n": len(CITIES), "minPop": 20000, "nMinPop": _ge20, "nCapitalsBelow": len(CITIES) - _ge20,

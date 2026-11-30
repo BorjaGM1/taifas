@@ -13,13 +13,13 @@
     function render() {
       const lens = S.lenses.find((l) => l.key === LENS), city = cityById.get(CITY), adv = (DATA.advisors || []).find((a) => a.key === ADVISOR);
       const start = (k, icon, label, note) => `<button type="button" class="wl-start" data-wl="${k}"><span class="wi" aria-hidden="true">${icon}</span><span><b>${U.esc(label)}</b><small>${U.esc(note)}</small></span></button>`;
-      const starts = (lens ? start("lens", "😴", lens.label, "Lente de broma, dato serio: el calor de julio.") : "") +
+      const starts = (lens ? start("lens", "😴", lens.label, "Lente castiza, dato serio: el calor de julio.") : "") +
         (city ? start("city", "🏰", "Abre " + city.name, "Su ficha: medallas, distritos y gremios.") : "") +
         (adv ? start("adv", adv.avatar || "🧔", "Pregunta al " + adv.name.replace(/^El /, ""), "Correlaciones de verdad, conclusiones suyas.") : "");
       card.innerHTML = `<button class="btn-x" type="button" data-wl="close" aria-label="Cerrar el bando">×</button>` +
         `<div class="wl-kicker">Bando de bienvenida</div><h2 class="wl-title" id="wlTitle">Se hace saber</h2>` +
         `<p class="wl-lema">${U.esc((DATA.meta && DATA.meta.subtitle) || "España en hexágonos")}</p>` +
-        `<p class="wl-text">Arrastra, acerca y toca lo que quieras: los números son de verdad; el tono, medio en broma.</p>` +
+        `<p class="wl-text">Arrastra, acerca y toca lo que quieras: todos los números son de verdad.</p>` +
         (starts ? `<div class="wl-label">Por dónde empezar</div><div class="wl-starts">${starts}</div>` : "") +
         `<p class="wl-foot">Este bando vuelve con el botón «?».</p>`;
     }

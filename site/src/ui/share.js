@@ -343,7 +343,7 @@
       }
       // foot and seal
       g.textAlign = "left"; g.font = `italic 18px ${F_I}`; g.fillStyle = INK2;
-      lines(g, "Los números son de verdad; el tono, medio en broma.", TW - 96, 2).forEach((ln, i) => g.fillText(ln, L, 828 + i * 22));
+      lines(g, "Los números son de verdad y cada uno lleva su fuente.", TW - 96, 2).forEach((ln, i) => g.fillText(ln, L, 828 + i * 22));
       seal(g, X + Wc - 50, 828, 38);
       const slug = (s) => U.norm(s).replace(/ñ/g, "n").replace(/\s+/g, "-");
       const name = ["taifas", slug(l.key), sel ? slug(sel.name) : ""].filter(Boolean).join("-") + ".png";
