@@ -20,9 +20,10 @@
     /** A.toast(msg, ms, kicker): kicker is an optional small line above the message («Secreto 3 de 11 · …») */
     function toast(msg, ms, kicker) {
       const t = $("toast");
-      // IM Fell has old-style figures only («0» reads «o»): the figures go in the body letter, as in the Almanaque's notes
+      // IM Fell has old-style figures only («0» reads «o») and its «%» reads «⁒»: the figures go in the body letter, as in
+      // the Almanaque's notes, with the « %» or « °C» that follows them
       t.textContent = "";
-      String(msg == null ? "" : msg).split(/(\d+(?:[.,]\d+)*)/).forEach((s, i) => {
+      String(msg == null ? "" : msg).split(/(\d+(?:[.,]\d+)*(?:[ \u00a0\u202f]?(?:%|°C))?)/).forEach((s, i) => {
         if (!s) return;
         if (i % 2) { const n = document.createElement("span"); n.className = "toast-n"; n.textContent = s; t.appendChild(n); }
         else t.appendChild(document.createTextNode(s));

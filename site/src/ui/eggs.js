@@ -284,6 +284,7 @@
     const WORDS = { teruel: ["teruel"], portugal: ["raya", "portugal"], francia: ["raya", "francia"], andorra: ["raya", "andorra"],
       bar: ["palabras", "bares"], bares: ["palabras", "bares"], tapas: ["palabras", "bares"], rotonda: ["palabras", "rotondas"], rotondas: ["palabras", "rotondas"],
       glorieta: ["palabras", "rotondas"], mercadona: ["palabras", "mercadona"], supermercado: ["palabras", "mercadona"] };
+    A.magicWord = (s) => !!WORDS[word(s)]; // ui/search.js: such a word is not a search with no results
     // «bar» also starts Barcelona, Barakaldo…: a longer pause, and Intro is the search's, so whoever wants one of them picks it
     // from the list (the box then holds its name) before the lens changes
     const SLOW = { bar: 2500 };

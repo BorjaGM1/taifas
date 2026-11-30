@@ -71,7 +71,7 @@
       let res = [], via = [], sel = 0, lastQ = ""; // via[k]: the exonym that matched when the name itself does not
       const render = () => {
         if (!res.length) {
-          if (lastQ.length >= 2) { list.innerHTML = `<li class="empty" aria-disabled="true">Sin resultados para «${U.esc(input.value.trim())}»</li>`; list.hidden = false; }
+          if (lastQ.length >= 2 && !(A.magicWord && A.magicWord(input.value))) { list.innerHTML = `<li class="empty" aria-disabled="true">Sin resultados para «${U.esc(input.value.trim())}»</li>`; list.hidden = false; }
           else list.hidden = true;
           return;
         }
@@ -148,7 +148,7 @@
         if (e.key === "ArrowDown") { sel = Math.min(res.length - 1, sel + 1); render(); e.preventDefault(); }
         else if (e.key === "ArrowUp") { sel = Math.max(0, sel - 1); render(); e.preventDefault(); }
         else if (e.key === "Enter") { go(res[sel]); }
-        else if (e.key === "Escape") { e.stopPropagation(); list.hidden = true; input.blur(); }
+        else if (e.key === "Escape") { e.stopPropagation(); list.hidden = true; input.blur(); if (A.placeToast) A.placeToast(); }
       });
       // mousedown keeps the focus in the box; selecting on click means a touch scroll of the list never picks
       list.addEventListener("mousedown", (e) => e.preventDefault());

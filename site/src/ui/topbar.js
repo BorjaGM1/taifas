@@ -62,6 +62,8 @@
       const base = (S.lenses.find((l) => l.group === "base") || {}).key || null;
       const muniHexes = M.data().muniHexes || new Map(), muniList = (hex, code) => muniHexes.get(code) || [hex];
       const adv = [], won = [], ext = [];
+      // a record between 100 and 1.000 keeps its decimal («551,1 rotondas», as the secrets and the Inspector say it)
+      const rec = (v, unit) => (unit !== "año" && Math.abs(v) >= 100 && Math.abs(v) < 1000 && U.fmtShort ? U.fmtShort(v, undefined, 0.1) + (unit ? " " + unit : "") : U.fmt(v, unit));
       (DATA.advisors || []).forEach((a) => (a.items || []).forEach((it) => {
         const hex = it.hex;
         // a place to go and a figure to tell; «En el otro extremo…» needs the phrase before it
@@ -69,7 +71,7 @@
         const text = it.text.replace(/^Y\s+(\S)/, (m, c) => c.toUpperCase());
         const lens = (TURN_LENS.find(([re]) => re.test(text)) || [])[1];
         const list = it.prov ? A.provHexList(it.prov) : it.city ? muniList(hex, it.city) : [hex];
-        adv.push({ text: (a.avatar ? a.avatar + " " : "") + text, hex, list: list.length ? list : [hex], lens: lensOk(lens) ? lens : base, place: it.prov ? "p" + it.prov : "h" + hex });
+        adv.push({ text: (a.avatar ? a.avatar + " " : "") + (a.name ? a.name + ": " : "") + text, hex, list: list.length ? list : [hex], lens: lensOk(lens) ? lens : base, place: it.prov ? "p" + it.prov : "h" + hex });
       }));
       (DATA.wonders || []).forEach((w) => {
         if (w.hex == null || w.hex < 0 || w.hex >= cols.x.length || !/\d/.test(w.stat || "")) return;
@@ -91,7 +93,7 @@
           if (l.level === "prov" && provNames[p]) { place = provNames[p]; list = A.provHexList(p); key = "p" + p; }
           else if (l.level === "ccaa" && cc && ccaaNames[cc]) { place = ccaaNames[cc]; list = []; for (let i = 0; i < c.length; i++) if (cols.ccaa[i] === cc) list.push(i); key = "c" + cc; }
           else { const mn = cols.muniName ? cols.muniName[best] : ""; place = "un hexágono de " + (mn ? mn + (provNames[p] && provNames[p] !== mn ? " (" + provNames[p] + ")" : "") : provNames[p] || "España"); list = [best]; }
-          ext.push({ text: `${icon}${l.label}: el ${dir > 0 ? "máximo" : "mínimo"} de España está en ${place}, con ${U.fmt(c[best], l.unit)}.`, hex: best, list, lens: l.key, place: key });
+          ext.push({ text: `${icon}${l.label}: el ${dir > 0 ? "máximo" : "mínimo"} de España está en ${place}, con ${rec(c[best], l.unit)}.`, hex: best, list, lens: l.key, place: key });
         });
       });
       const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };

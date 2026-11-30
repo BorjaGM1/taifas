@@ -1491,7 +1491,7 @@ LENSES = [
     {"key": "solterometro", "label": "Solterómetro", "group": "meme", "field": "hhSingle", "scale": "seq", "palette": "magma", "unit": "% de hogares",
      "desc": "Porcentaje de hogares de una sola persona (media ponderada por número de hogares). Ojo: cuenta viudas, estudiantes y divorciados, no solo solteros de oro.", "source": "INE ADRH 2024 (indicadores demográficos)"},
     {"key": "mercaLidl", "label": "Mercadona vs Lidl", "group": "meme", "field": "lidlVsMercKm", "scale": "div", "palette": "brbg", "unit": "km (Lidl − Mercadona)", "center": 0,
-     "desc": f"Kilómetros al Lidl más cercano menos kilómetros al Mercadona más cercano, en línea recta. Verde: el Mercadona pilla más cerca; marrón: gana el Lidl. El Mercadona gana en el {fmt(_merc * 100)} % de los hexágonos. OSM tiene mapeados {fmt(len(OSMP['mercadona']))} Mercadona y {fmt(len(OSMP['lidl']))} Lidl.",
+     "desc": f"Kilómetros al Lidl más cercano menos kilómetros al Mercadona más cercano, en línea recta. Verde: el Mercadona pilla más cerca; marrón: gana el Lidl. El Mercadona gana en el {fmt(_merc * 100)} % de los hexágonos. OSM tiene mapeados {fmtk(len(OSMP['mercadona']))} Mercadona y {fmtk(len(OSMP['lidl']))} Lidl.",
      "source": "© OpenStreetMap contributors"},
 ]
 # legend arrow: up = more is better, down = more is worse (según tu cuñado), None = it depends / no verdict
@@ -2373,7 +2373,7 @@ meta = {
         "Francia: aquí hay franceses. Mismo peligro, mejor queso.",
         "Sí, Teruel existe. Lo hemos comprobado con datos del INE.",
         "Ningún cuñado fue consultado para calcular las correlaciones (aunque él dice que ya lo sabía).",
-        "La abuela insiste en que pongamos una lente de '¿has comido?'. Seguimos buscando la fuente oficial.",
+        "La abuela insiste en que pongamos una lente de «¿has comido?». Seguimos buscando la fuente oficial.",
         "Si tu pueblo no tiene bar en el mapa, no es culpa del pueblo: es que nadie lo ha mapeado en OSM. Arréglalo.",
         "Kilómetro Cero = hexágono 0,0. Todo empieza en Sol, incluidos los atascos.",
     ],
