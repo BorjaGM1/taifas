@@ -16,6 +16,17 @@ folder is what a static host serves. The JSON compress to about a quarter: turn 
 not do it by itself (Caddy: `encode zstd gzip`; nginx: `gzip on; gzip_types application/json;`). `make qa` needs Node and Google Chrome; it
 installs `playwright-core` on first use and leaves the screenshots in `.qa/`.
 
+## Deployment
+
+The public site is <https://taifas.borjagm1.com>, a Cloudflare Pages project (`taifas`, classic Pages, no Functions,
+direct upload from this folder: no build on Cloudflare's side). `make deploy` builds `dist/web` and uploads it; it reads
+the account, project and address from `deploy.env` (see `deploy.env.example`) and uses your `wrangler` login.
+
+Set up once, for the record: `wrangler pages project create taifas --production-branch main`; then the custom domain,
+which `wrangler` has no command for: `POST /accounts/<account>/pages/projects/taifas/domains` with
+`{"name": "taifas.borjagm1.com"}`, and a proxied CNAME `taifas` -> `taifas.pages.dev` in the zone. Pages serves HTML
+and JSON with brotli by itself.
+
 ## Link parameters (`#hash`, read by `applyHash` in `site/src/app.js`)
 
 Never rename or remove one; only add.

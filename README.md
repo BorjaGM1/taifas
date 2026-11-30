@@ -1,6 +1,6 @@
 # TAIFAS
 
-España en hexágonos: datos públicos reales con alma de juego de estrategia.
+España en hexágonos: datos públicos reales con alma de juego de estrategia. **<https://taifas.borjagm1.com>**
 
 Un mapa de España en 5.893 casillas hexagonales, pintado con 38 fuentes públicas (INE, IGN, AEMET, Eurostat,
 OpenStreetMap, Wikidata…) y contado como un mapa de Civilization VI: lentes, rendimientos, recursos,
@@ -33,6 +33,7 @@ y abrir <http://127.0.0.1:8890/preview.html>. Los datos ya vienen construidos en
 | `make build` | junta `site/src/` en `site/dist/index.html` y copia los datos |
 | `make serve` | lo anterior y un servidor local |
 | `make web` | deja en `site/dist/web/` una carpeta lista para subir a cualquier alojamiento estático |
+| `make deploy` | lo anterior y lo publica en Cloudflare Pages (pide un `deploy.env`; ver [`site/README.md`](site/README.md)) |
 | `make qa` | abre la web en cuatro tamaños de pantalla y falla si hay errores de consola (pide Node y Chrome) |
 | `make data` | rehace los datos desde las fuentes (pide Python 3.12 o superior; baja unos 2 GB la primera vez) |
 | `make data-check` | lo mismo, y falla si cambia alguna cifra publicada |
