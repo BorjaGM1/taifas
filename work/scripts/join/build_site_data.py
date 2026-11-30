@@ -2237,13 +2237,19 @@ SRC_ALSO = {  # other places of the site each source feeds
 RAW = os.path.join(WORK, "raw")
 
 
+RECOMPUTED = {"climate/eobs_cells.json", "climate/power_points.json", "climate/aemet_sun.json", "climate/sun_power.json",
+              "climate/sun_om.json"}
+
+
 def cache_info(globs):
     """files, bytes and newest modification date (local) of a source's cached downloads under work/raw"""
     import glob
     fs = sorted({f for g in globs for f in glob.glob(os.path.join(RAW, g), recursive=True) if os.path.isfile(f)})
     if not fs:
         return 0, 0, None
-    newest = max(os.path.getmtime(f) for f in fs)
+    # summaries that a climate step rewrites on every run count as files, but their date is the run's, not the download's
+    dated = [f for f in fs if os.path.relpath(f, RAW).replace(os.sep, "/") not in RECOMPUTED] or fs
+    newest = max(os.path.getmtime(f) for f in dated)
     return len(fs), sum(os.path.getsize(f) for f in fs), datetime.date.fromtimestamp(newest).isoformat()
 
 

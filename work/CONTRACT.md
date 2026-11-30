@@ -246,8 +246,8 @@ page); the list with every URL is in that file. It never overwrites: `--refresh 
 
 Topics 2 to 6 do not depend on each other; socio, economy and culture read geo's `out/munis.json` or its module, so geo goes first. The join prints `ERRORS: none` and exits with 0 when every check
 passes; any error exits with 1 (the files are already written: do not publish them as they are). Regenerating without new
-source data must not change any existing key or value: compare with the JSON of git HEAD (`built` and the `retrieved`
-dates of `meta.sources` do change: they come from the clock and from the cached files' dates).
+source data must not change any existing key or value: compare with the JSON of git HEAD (only `built` changes; the
+`retrieved` dates of `meta.sources` and the OpenStreetMap query date come from the dates of the cached downloads).
 
 Things a rerun will not tell you:
 
@@ -270,11 +270,20 @@ Things a rerun will not tell you:
   cache keeps what already arrived, so wait a few minutes and run the build again. Rows come in no fixed order: a
   fresh `unescoParts` list has the same items in another order.
 
-Checked on 30-Nov-2026, in a copy with an empty cache: `fetch_inputs.py --check` found 24 of the 26 files byte-identical
-to `work/raw` (the two EMSC lists had new earthquakes); `eobs_grid.py` gave a byte-identical `eobs_cells.json`;
-`culture/build.py` gave the same `culture.json` except for what Wikidata changed in four days (BIC counts in 12
-municipalities, three coordinates, one UNESCO component id; 20,006 BIC items instead of 19,999). Geo, socio, economy,
-osm, the rest of climate and the join were not rerun from scratch.
+- **`socio/dl.py` fetches more than it needs.** It downloads the 167 ADRH tables of three indicators (about 2 GB;
+  the first build was stopped at 106 of them); `socio/build.py` reads ten.
+
+Checked on 30-Nov-2026, in copies outside the repository:
+
+- **Downloads.** `fetch_inputs.py --check` found 24 of the 26 files byte-identical to `work/raw` (the two EMSC lists
+  had new earthquakes).
+- **Computation.** With `work/raw` as it is and an empty `work/out`, every step of the table ran (except
+  `fetch_climate.py`, which would spend the Open-Meteo quota) in about six minutes, and the 13 JSON of `work/out` and
+  the 9 of `site/data` came out byte-identical to git, apart from `built` in `meta.json`.
+- **From an empty cache.** Only `eobs_grid.py` (identical) and `culture/build.py` (same output except what Wikidata
+  changed in four days: BIC counts in 12 municipalities, three coordinates, one UNESCO component id).
+
+Not checked: downloading geo, socio, economy, osm and climate again from nothing.
 
 ## Link parameters (`#hash`, read by `applyHash` in `site/src/app.js`)
 

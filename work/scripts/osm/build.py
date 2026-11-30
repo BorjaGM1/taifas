@@ -107,7 +107,8 @@ L("bullrings", "Plazas de toros", ["name"], lambda r: [s(r["name"])], "building=
 L("museums", "Museos", ["name"], lambda r: [s(r["name"])], "tourism=museum")
 
 def main():
-    today = datetime.date.today().isoformat()
+    # the date of the Overpass answers in the cache, not of this run: rebuilding from the cache must not claim a new query
+    today = datetime.date.fromtimestamp(max(os.path.getmtime(os.path.join(RAW, f)) for f in os.listdir(RAW))).isoformat()
     out = {"name": "osm",
            "sources": [{"id": "osm", "name": "OpenStreetMap (consulta Overpass API, " + today + ")",
                         "publisher": "© OpenStreetMap contributors", "url": "https://www.openstreetmap.org/copyright",
