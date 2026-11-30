@@ -16,10 +16,10 @@
         return ok;
       });
       S.lenses = lenses;
-      const groups = [["base", "Base"], ["serio", "En serio"], ["meme", "Medio en broma"]];
+      const groups = [["base", "Base"], ["serio", "Clásicas"], ["meme", "Castizas"]];
       const known = new Set(groups.map((g) => g[0]));
       lenses.forEach((l) => { if (!known.has(l.group)) { groups.push([l.group, l.group]); known.add(l.group); } });
-      // two tabs, one group of lenses each («En serio» takes Terreno and any other group); with tabs the group
+      // two tabs, one group of lenses each («Clásicas» takes Terreno and any other group); with tabs the group
       // headings stay in the DOM but hidden, and the hidden tab's buttons stay too (the L key walks all of them)
       const count = (t) => lenses.filter((l) => tabOf(l) === t).length;
       tabbed = count("serio") > 0 && count("meme") > 0;
@@ -89,7 +89,7 @@
       return S.scales[l.key];
     }
     // ---------------------------------------------------------------- tabs
-    const TABS = [["serio", "En serio"], ["meme", "Medio en broma"]];
+    const TABS = [["serio", "Clásicas"], ["meme", "Castizas"]];
     const tabOf = (l) => (l && l.group === "meme" ? "meme" : "serio");
     let tabbed = false;
     let rove = null; // U.rove's sync for the list

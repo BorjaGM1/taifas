@@ -12,7 +12,7 @@
   const SEC_KEYS = SECTIONS.map((s) => s[0]);
   const SRC_GROUPS = [["territorio", "Territorio y relieve"], ["gente", "Gente"], ["economia", "Economía y turismo"],
     ["clima", "Clima y riesgos"], ["osm", "OpenStreetMap"], ["curadas", "Wikidata y listas curadas"]];
-  const LENS_GROUPS = [["base", "Base"], ["serio", "En serio"], ["meme", "Medio en broma"]];
+  const LENS_GROUPS = [["base", "Base"], ["serio", "Clásicas"], ["meme", "Castizas"]];
   const WONDER_KINDS = [["cultural", "Culturales"], ["natural", "Naturales"], ["moderna", "Modernas"], ["meme", "Meme"]];
   const LEVEL = { hex: "por hexágono", muni: "por municipio", prov: "por provincia", ccaa: "por comunidad autónoma" };
   const SCALE = { seq: "lineal", log: "logarítmica", div: "divergente", cat: "por categorías" };

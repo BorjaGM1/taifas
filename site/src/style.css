@@ -726,7 +726,7 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
 
 /* ===== ronda 1 · lentes ===== */
 
-/* R1-lentes-1 · two parchment tabs over the lens list («En serio · 17» / «Medio en broma · 19») */
+/* R1-lentes-1 · two parchment tabs over the lens list («Clásicas · 19» / «Castizas · 19») */
 .lens-tabs { display: flex; gap: 4px; flex: none; padding: 0 10px 6px; }
 .lens-tab { flex: 1 1 auto; min-width: 0; appearance: none; cursor: pointer; padding: 5px 6px; border-radius: 8px 8px 3px 3px;
   border: 1px solid var(--line); background: rgba(236, 226, 204, 0.05); color: var(--muted); font-size: var(--fs-3); line-height: 1.15;

@@ -62,7 +62,7 @@
       window.addEventListener("keydown", () => { if (tipP) requestAnimationFrame(() => { if (tipP) updateTip(M.hexAt(tipP.x, tipP.y), tipP, null, M.hitLabel(tipP.x, tipP.y)); }); });
       if (touchOnly()) renderInspector(-1); // index.html's placeholder speaks of the mouse
       // desktop: a land click pins at once but the province sheet waits a moment, so that a double click only zooms
-      let provT = 0, provAt = -1e9, undo = null, freshT = 0;
+      let provT = 0, provRun = null, provAt = -1e9, undo = null, freshT = 0;
       M.on("click", (i, lab, p, e) => {
         // a tablet at desktop layout: map.js also emits the second tap of a double tap (it filters only the mouse's);
         // the dblclick right after it undoes the pair, from the state before the first tap
@@ -109,13 +109,16 @@
         if (act === "city") { A.openCity(cols.city[i]); return; }
         // the sheet, or the drill into the hex, waits for a possible second click (Esc in between: nothing)
         const prov = cols.prov[i];
-        provT = setTimeout(() => {
+        provRun = () => {
           provT = 0;
           if (S.pinned !== i) return;
           provAt = performance.now();
           if (act === "drill") { clearColumn(); pin(i); } else if (A.openProvince) A.openProvince(prov, i);
-        }, 250);
+        };
+        provT = setTimeout(provRun, 150);
       });
+      // a second press inside the wait may be a double click: the sheet waits for it to end instead of opening under it
+      $("map").addEventListener("pointerdown", () => { if (provT) { clearTimeout(provT); provT = setTimeout(provRun, 250); } });
       // a double click only zooms (map.js): undo what its first click did
       $("map").addEventListener("dblclick", () => {
         if (U.isMobile()) {
