@@ -36,6 +36,9 @@
       const paint = () => { if (lab) { lab.textContent = `Turno ${S.turn} · Año del Señor${yNow ? " " + yNow : ""}`; if (vintage) lab.title = vintage; } };
       paint();
       btn.title = "Pasa el turno: el reino te lleva a un hallazgo con su cifra";
+      // on a phone the top bar has no room for it: the same button, in the bottom bar
+      const mob = $("endTurnM");
+      if (mob) { mob.title = btn.title; mob.addEventListener("click", () => btn.click()); }
       let deck = [], k = 0, lastPlace = null;
       btn.addEventListener("click", () => {
         if (k >= deck.length) { deck = turnDeck(); k = 0; }
