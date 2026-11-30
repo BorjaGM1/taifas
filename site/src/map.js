@@ -965,6 +965,8 @@
       // and Santa Coloma) and lie in the free gap (not under a panel, where Reus's would go), then any
       const avoid = town && c.tier <= 2 ? townBoxes.filter((t) => t !== town) : null;
       const hides = (r) => avoid.some((t) => Math.max(0, Math.min(r.x1, t.x1) - Math.max(r.x0, t.x0)) * Math.max(0, Math.min(r.y1, t.y1) - Math.max(r.y0, t.y0)) > 0.1 * (t.x1 - t.x0) * (t.y1 - t.y0));
+      // a banner across the middle of another town reads as that town's name (Alcorcón's, a whole hex to the left, on Majadahonda)
+      const onTown = (r) => avoid.some((t) => { const x = (t.x0 + t.x1) / 2, y = (t.y0 + t.y1) / 2; return x > r.x0 && x < r.x1 && y > r.y0 && y < r.y1; });
       let took = -1, overDots = false;
       // a spot for a banner bw wide (sets side, bx, by, rect, took), trying the candidate «first» before the others
       const find = (first) => {
@@ -981,14 +983,15 @@
         let bestLand = Infinity;
         const order = cands.map((_, k) => k);
         if (first > 0 && first < cands.length) { order.splice(first, 1); order.unshift(first); }
-        for (let pass = avoid ? 0 : 1; pass < 2 && !side; pass++) for (const k of order) {
+        // big ones with their town drawn: first the spots that hide no town, then those not across another town, then any
+        for (let pass = avoid ? 0 : 2; pass < 3 && !side; pass++) for (const k of order) {
           const [sd, cx0, cy] = cands[k];
           // keep banners of on-screen cities inside the screen (Santiago at the edge on phones)
           const cx = sx >= mx && sx <= mx + W ? Math.max(mx + 4, Math.min(cx0, mx + W - bw - 4)) : cx0;
           // the banner (plus its pointer) is what must not overlap; the small marker dot may
           const r = { x0: cx - 1, y0: cy - 1, x1: cx + bw + 1, y1: cy + bh + 1 };
           if (sd === "up") r.y1 = cy + bh; // the 4 px pointer may tuck in
-          if (collides(placed, r) || collides(held, r) || (!pass && (hides(r) || !inGap(r) || collides(tabs, r)))) continue;
+          if (collides(placed, r) || collides(held, r) || (!pass && (hides(r) || !inGap(r) || collides(tabs, r))) || (pass === 1 && onTown(r))) continue;
           // (pushed back inside the screen it must not land on its own town either)
           if (!pass && cx !== cx0 && town && collides([town], r)) continue;
           if (showPop && defer && collides(overDots ? dotsKeep : dots, r)) continue; // (nor the population over a dot left without a banner)
