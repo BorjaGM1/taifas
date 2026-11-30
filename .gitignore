@@ -2,6 +2,16 @@
 .DS_Store
 __pycache__/
 *.pyc
-work/raw/
+.venv/
 work/.venv/
+node_modules/
+# downloads are a cache (2.4 GB), except three small results that cannot be downloaded again by anyone at any time:
+# Open-Meteo (daily quota) and the AEMET normals (personal key). See work/run.py.
+work/raw/*
+!work/raw/climate/
+work/raw/climate/*
+!work/raw/climate/om_batches/
+!work/raw/climate/lattice2.json
+!work/raw/climate/aemet_sun.json
 site/dist/
+.qa/

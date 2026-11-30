@@ -1,13 +1,12 @@
 """Download the inputs that the topic scripts read from work/raw but do not fetch themselves.
 
 The first build fetched these with one-off commands; this file is the record of where each one came from.
-Everything else in work/raw is downloaded (and cached) by the topic's own scripts: see "Rebuilding the data" in
-work/CONTRACT.md for the full order.
+Everything else in work/raw is downloaded (and cached) by the topic's own scripts: work/run.py runs this first and then every topic.
 
-  work/.venv/bin/python -I work/scripts/fetch_inputs.py              download what is missing (never overwrites)
-  work/.venv/bin/python -I work/scripts/fetch_inputs.py --check      download to a temp dir and compare with work/raw
-  work/.venv/bin/python -I work/scripts/fetch_inputs.py --only socio economy
-  work/.venv/bin/python -I work/scripts/fetch_inputs.py --refresh socio/t29005.csv   replace one file (new Padrón...)
+  python work/scripts/fetch_inputs.py              download what is missing (never overwrites)
+  python work/scripts/fetch_inputs.py --check      download to a temp dir and compare with work/raw
+  python work/scripts/fetch_inputs.py --only socio economy
+  python work/scripts/fetch_inputs.py --refresh economy/cre_82284.csv   replace one file with the live one
 
 --check never writes to work/raw. Files over 30 MB are compared by the size in the HTTP headers, or read through
 once and hashed when the server gives none.
@@ -15,6 +14,9 @@ A "differs" is not an error: INE, SEPE, EMSC and Wikipedia publish new data at t
 """
 import argparse, hashlib, json, os, sys, tempfile, time
 import requests
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vintage
 
 RAW = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "raw"))
 UA = {"User-Agent": "taifas-hexmap/0.1 (educational project)"}
@@ -26,7 +28,7 @@ ATLAS = "https://unpkg.com/es-atlas@0.6.0/es/%s.json"                 # pinned v
 ESTAT = "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/"
 EOBS = "https://knmi-ecad-assets-prd.s3.amazonaws.com/ensembles/data/Grid_0.25deg_reg_ensemble/%s_ens_mean_0.25deg_reg_2011-2024_v31.0e.nc"
 EMSC = "https://www.seismicportal.eu/fdsnws/event/1/query?%s&minmag=3&start=1980-01-01&format=text&limit=20000"
-SEPE_YEAR = 2026   # the file holds the months of that year published so far; economy/build.py reads paro_<year>.csv
+SEPE_YEAR = vintage.SEPE_YEAR
 
 # (path under work/raw, url, what reads it)
 FILES = [
@@ -36,9 +38,6 @@ FILES = [
     ("geo/ne_50m_admin0.geojson", NE % "ne_50m_admin_0_countries", "geo/s1_grid.py"),
     ("geo/ne_10m_rivers.geojson", NE % "ne_10m_rivers_lake_centerlines", "geo/s4_layers.py"),
     ("geo/ne_10m_rivers_europe.geojson", NE % "ne_10m_rivers_europe", "geo/s4_layers.py"),
-    ("socio/tabs_353.json", "https://servicios.ine.es/wstempus/js/ES/TABLAS_OPERACION/353", "socio/dl.py (ADRH table list)"),
-    ("socio/t29005.csv", INE % 29005, "join (Padrón 1996-, the «boom» lens)"),
-    ("socio/t65349.csv", INE % 65349, "socio/build.py (EPA, paro por provincia)"),
     ("socio/eurostat_edat_lfse_04.json",
      ESTAT + "edat_lfse_04?format=JSON&lang=EN&isced11=ED5-8&sex=T&age=Y25-64&unit=PC&sinceTimePeriod=2022", "socio/build.py"),
     ("economy/cre_82284.csv", INE % 82284, "economy/build.py (PIB provincial)"),

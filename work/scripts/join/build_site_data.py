@@ -1,6 +1,6 @@
 """TAIFAS join: turn work/out/*.json into site/data/*.json (agent `join`). Re-runnable.
 
-    ROOT/work/.venv/bin/python -I ROOT/work/scripts/join/build_site_data.py
+    python work/scripts/join/build_site_data.py
 
 Inputs : work/out/{grid,munis,muni_hex_weights,geo_layers,socio,economy,culture,climate,osm}.json
          optional (round 3): work/out/censo.json (scripts/socio/censo.py), work/out/ways.json (scripts/geo/ways.py)
@@ -20,6 +20,9 @@ import re
 import sys
 import unicodedata
 from collections import Counter, defaultdict
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import vintage
 
 import numpy as np
 
@@ -190,6 +193,9 @@ W = load("muni_hex_weights")
 GL = load("geo_layers")
 socio = load("socio")
 econ = load("economy")
+# the year of each source as its own data gives it, for the texts written below (none is typed by hand)
+Y_PADRON = socio["fields"]["pop"]["year"]; Y_EPA = socio["fields"]["unemp"]["year"]; Y_LIFE = socio["fields"]["lifeExp"]["year"]
+Y_TERT = socio["fields"]["tertiary"]["year"]; Y_DIRCE = econ["fields"]["biz"]["year"]; Y_TOUR = econ["fields"]["hotelNights"]["year"]
 cult = load("culture")
 clim = load("climate")
 osm = load("osm")
@@ -755,7 +761,7 @@ HOW_YIELDS = {
     "sci": "Ciencia = 60 % universidades/centros universitarios (OSM) + 40 % gasto en I+D estimado (% PIB de la CCAA × PIB del hexágono; Eurostat/INE 2024).",
     "cult": "Cultura = 30 % Patrimonio Mundial UNESCO (bienes y componentes, Wikidata) + 30 % BIC (Wikidata, repartidos por área municipal) + 20 % museos + 20 % castillos (OSM).",
     "faith": "Fe = iglesias y ermitas + 5 × catedrales + 2 × monasterios (OSM).",
-    "tour": "Turismo = 60 % pernoctaciones hoteleras y en apartamentos turísticos 2025 (INE EOH/EOAP: puntos turísticos + resto provincial repartido por población) + 40 % playas (OSM).",
+    "tour": f"Turismo = 60 % pernoctaciones hoteleras y en apartamentos turísticos {Y_TOUR} (INE EOH/EOAP: puntos turísticos + resto provincial repartido por población) + 40 % playas (OSM).",
     "joy": "Alegría = 50 % bares por 10.000 hab + 20 % número de bares (OSM) + 10 % Fiestas de Interés Turístico Internacional + 20 % " + (f"horas de sol al año ({SUN_HOW})." if SUN else "'sol' (aproximado como poca lluvia: no hay horas de sol nacionales fiables)."),
 }
 
@@ -780,7 +786,7 @@ HOW_YIELDS_PARTS = {
              _part(0.2, "Museos", _OSM, ["osm"]),
              _part(0.2, "Castillos", _OSM, ["osm"])],
     "faith": [_part(1.0, "Templos: iglesias y ermitas + 5 × catedrales + 2 × monasterios", _OSM, ["osm"])],
-    "tour": [_part(0.6, "Pernoctaciones en hoteles y apartamentos turísticos (puntos turísticos; el resto de la provincia, por población)", "INE, EOH y EOAP (2025)", ["ine_eoh", "ine_eoap", "ine_padron"]),
+    "tour": [_part(0.6, "Pernoctaciones en hoteles y apartamentos turísticos (puntos turísticos; el resto de la provincia, por población)", f"INE, EOH y EOAP ({Y_TOUR})", ["ine_eoh", "ine_eoap", "ine_padron"]),
              _part(0.4, "Playas con nombre", _OSM, ["osm"])],
     "joy": [_part(0.5, "Bares por cada 10.000 habitantes", _OSM + " · INE, Padrón", ["osm", "ine_padron"]),
             _part(0.2, "Número de bares", _OSM, ["osm"]),
@@ -1268,17 +1274,17 @@ def districts(c):
                     "reason": f"{nm} ({iata})" + (f", a {fmt(d)} km del centro" if d >= 1 else "")})
     sh, lq = lq_biz(c, "ind")
     if lq is not None and lq >= 1.5:
-        out.append({"key": "industria", "label": "Zona Industrial", "icon": "🏭", "reason": f"{fmt(sh * 100, 1)} % de empresas industriales (LQ {fmt(lq, 2)}, DIRCE 2025)", "lq": rnd(lq, 2)})
+        out.append({"key": "industria", "label": "Zona Industrial", "icon": "🏭", "reason": f"{fmt(sh * 100, 1)} % de empresas industriales (LQ {fmt(lq, 2)}, DIRCE {Y_DIRCE})", "lq": rnd(lq, 2)})
     elif lq is None and ep.get("gvaLq_ind", 0) >= 1.5:
         out.append({"key": "industria", "label": "Zona Industrial", "icon": "🏭", "reason": f"La industria pesa {fmt(ep['gvaSh_ind'] * 100, 1)} % del VAB provincial (LQ {fmt(ep['gvaLq_ind'], 2)}, Eurostat 2023)", "lq": rnd(ep["gvaLq_ind"], 2), "level": "prov"})
     sh, lq = lq_biz(c, "fin")
     if lq is not None and lq >= 1.3:
-        out.append({"key": "financiero", "label": "Distrito Financiero", "icon": "🏦", "reason": f"{fmt(sh * 100, 1)} % de empresas financieras y de seguros (LQ {fmt(lq, 2)}, DIRCE 2025)", "lq": rnd(lq, 2)})
+        out.append({"key": "financiero", "label": "Distrito Financiero", "icon": "🏦", "reason": f"{fmt(sh * 100, 1)} % de empresas financieras y de seguros (LQ {fmt(lq, 2)}, DIRCE {Y_DIRCE})", "lq": rnd(lq, 2)})
     sh, lq = lq_biz(c, "ict")
     if lq is not None and lq >= 1.3:
-        out.append({"key": "tech", "label": "Barrio Tech", "icon": "💻", "reason": f"{fmt(sh * 100, 1)} % de empresas de información y comunicaciones (LQ {fmt(lq, 2)}, DIRCE 2025)", "lq": rnd(lq, 2)})
+        out.append({"key": "tech", "label": "Barrio Tech", "icon": "💻", "reason": f"{fmt(sh * 100, 1)} % de empresas de información y comunicaciones (LQ {fmt(lq, 2)}, DIRCE {Y_DIRCE})", "lq": rnd(lq, 2)})
     if t.get("touristNightsPc") is not None and Q_TOUR is not None and t["touristNightsPc"] >= Q_TOUR:
-        out.append({"key": "guirilandia", "label": "Zona Turística", "icon": "🧳", "reason": f"{fmt(t['touristNightsPc'], 1)} pernoctaciones turísticas por habitante (INE 2025)"})
+        out.append({"key": "guirilandia", "label": "Zona Turística", "icon": "🧳", "reason": f"{fmt(t['touristNightsPc'], 1)} pernoctaciones turísticas por habitante (INE {Y_TOUR})"})
     if t.get("barsPer10k") is not None and Q_BARS is not None and t["barsPer10k"] >= Q_BARS and t.get("bars", 0) >= 20:
         out.append({"key": "tapeo", "label": "Zona de Tapeo", "icon": "🍤", "reason": f"{fmt(t['bars'])} bares ({fmt(t['barsPer10k'], 1)} por 10.000 hab, OSM)"})
     if mil_city.get(c):
@@ -1318,7 +1324,7 @@ def citizens(c):
         if all(t.get("bizSh_" + k) is not None for k in keys):
             rows = [{"label": BIZ_LABELS[k], "share": rnd(t["bizSh_" + k], 4), "natShare": rnd(NAT_BIZ[k], 4),
                      "lq": rnd(t["bizSh_" + k] / NAT_BIZ[k], 2)} for k in keys if NAT_BIZ.get(k)]
-            return rows, f"Empresas activas por actividad principal: {fmt(t.get('biz'))} empresas (INE DIRCE 2025) frente a la media de España"
+            return rows, f"Empresas activas por actividad principal: {fmt(t.get('biz'))} empresas (INE DIRCE {Y_DIRCE}) frente a la media de España"
     p = MUN[c]["prov"]
     ep = EP.get(p) or {}
     rows = [{"label": GVA_LABELS[k], "share": rnd(ep["gvaSh_" + k], 4), "natShare": rnd(ENAT.get("gvaSh_" + k), 4),
@@ -1425,6 +1431,7 @@ _P16_Y = (censo["fields"].get("pop1664") or {}).get("year")
 _ym = re.search(r"\((\d{4})-(\d{2})\)", next((s["name"] for s in econ["sources"] if s.get("id") == "sepe_paro"), ""))
 _SEPE_MES = (["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
               "diciembre"][int(_ym.group(2)) - 1] + " de " + _ym.group(1)) if _ym else str(econ["fields"]["unempReg"]["year"])
+_SEPE_YM = f"{_ym.group(1)}-{_ym.group(2)}" if _ym else str(econ["fields"]["unempReg"]["year"])
 _no_edu = sum(1 for c in CODES if MT[c].get("eduHigher") is None)
 _no_ureg = sum(1 for c in CODES if MT[c].get("unempReg") is None)
 LENSES = [
@@ -1432,21 +1439,21 @@ LENSES = [
      "desc": "El mapa de toda la vida: relieve, uso del suelo (CORINE 2018), ríos y fronteras. Canarias, en su recuadro aparte, como en el mapa del tiempo de toda la vida.",
      "source": "AWS Terrain Tiles · CORINE Land Cover 2018 (IGN) · Natural Earth · es-atlas"},
     {"key": "elev", "label": "Altitud", "group": "serio", "field": "elev", "scale": "seq", "palette": "terrain", "unit": "m", "desc": "Altitud media del hexágono.", "source": "AWS Terrain Tiles (Terrarium)"},
-    {"key": "dens", "label": "Densidad de población", "group": "serio", "field": "dens", "scale": "log", "palette": "magma", "unit": "hab/km²", "desc": "Habitantes por km² (padrón repartido por área municipal; superficie oficial de Wikidata).", "source": "INE, Padrón 2025 · Wikidata (superficie)"},
-    {"key": "pop", "label": "Población", "group": "serio", "field": "pop", "scale": "log", "palette": "inferno", "unit": "hab", "desc": "Habitantes estimados en cada hexágono (municipios repartidos por área).", "source": "INE, Padrón 2025"},
+    {"key": "dens", "label": "Densidad de población", "group": "serio", "field": "dens", "scale": "log", "palette": "magma", "unit": "hab/km²", "desc": "Habitantes por km² (padrón repartido por área municipal; superficie oficial de Wikidata).", "source": f"INE, Padrón {Y_PADRON} · Wikidata (superficie)"},
+    {"key": "pop", "label": "Población", "group": "serio", "field": "pop", "scale": "log", "palette": "inferno", "unit": "hab", "desc": "Habitantes estimados en cada hexágono (municipios repartidos por área).", "source": f"INE, Padrón {Y_PADRON}"},
     {"key": "renta", "label": "Renta por persona", "group": "serio", "field": "income", "scale": "seq", "palette": "viridis", "unit": "€/persona", "desc": "Renta neta media por persona (media ponderada por población).", "source": "INE, Atlas de Distribución de Renta de los Hogares 2024"},
-    {"key": "paro", "label": "Paro (EPA)", "group": "serio", "field": "unemp", "scale": "seq", "palette": "reds", "unit": "%", "desc": "Tasa de paro, media anual 2025, por provincia.", "source": "INE, Encuesta de Población Activa"},
+    {"key": "paro", "label": "Paro (EPA)", "group": "serio", "field": "unemp", "scale": "seq", "palette": "reds", "unit": "%", "desc": f"Tasa de paro, media anual {Y_EPA}, por provincia.", "source": "INE, Encuesta de Población Activa"},
     {"key": "paroRegistrado", "label": "Paro registrado", "group": "serio", "field": "unempRegPct", "scale": "seq", "palette": "heat", "unit": "parados por 100 hab. de 16-64",
      "desc": "Parados apuntados en las oficinas de empleo por cada 100 vecinos de 16 a 64 años, por municipio (media ponderada por esa población). No es la tasa de paro de la EPA: la EPA sale de una encuesta y divide entre los que trabajan o buscan trabajo; aquí solo cuentan los inscritos en el SEPE y se divide entre toda la gente en edad de trabajar, así que suele salir más bajo.",
      "source": f"SEPE, paro registrado por municipios ({_SEPE_MES}) · INE, Censo anual de población ({_P16_Y})"},
     {"key": "pib", "label": "PIB per cápita", "group": "serio", "field": "gdpPc", "scale": "seq", "palette": "amber", "unit": "€/hab", "desc": "Producto interior bruto por habitante de la provincia (2024).", "source": "INE, Contabilidad Regional de España"},
     {"key": "edad65", "label": "Envejecimiento (65+)", "group": "serio", "field": "age65", "scale": "seq", "palette": "purples", "unit": "%", "desc": "Porcentaje de población con 65 años o más.", "source": "INE ADRH 2024 (indicadores demográficos)"},
     {"key": "extranjeros", "label": "Población extranjera", "group": "serio", "field": "foreign", "scale": "seq", "palette": "cividis", "unit": "%", "desc": "Porcentaje de población con nacionalidad no española.", "source": "INE ADRH 2024"},
-    {"key": "estudios", "label": "Estudios superiores", "group": "serio", "field": "tertiary", "scale": "seq", "palette": "blues", "unit": "%", "desc": "Población de 25-64 años con estudios superiores (ISCED 5-8).", "source": "Eurostat edat_lfse_04 (2025)"},
+    {"key": "estudios", "label": "Estudios superiores", "group": "serio", "field": "tertiary", "scale": "seq", "palette": "blues", "unit": "%", "desc": "Población de 25-64 años con estudios superiores (ISCED 5-8).", "source": f"Eurostat edat_lfse_04 ({Y_TERT})"},
     {"key": "titulados", "label": "Titulados superiores", "group": "serio", "field": "eduHigher", "scale": "seq", "palette": "blues", "unit": "% de 15 años o más",
      "desc": "Porcentaje de vecinos de 15 años o más con estudios superiores terminados (universidad o FP de grado superior), por municipio (media ponderada por población). Donde abundan los abuelos sale más bajo: estudiaron cuando la universidad era cosa de pocos.",
      "source": f"INE, Censo anual de población {_EDU_Y}"},
-    {"key": "vida", "label": "Esperanza de vida", "group": "serio", "field": "lifeExp", "scale": "seq", "palette": "greens", "unit": "años", "desc": "Esperanza de vida al nacer por provincia (2025).", "source": "INE, Indicadores Demográficos Básicos"},
+    {"key": "vida", "label": "Esperanza de vida", "group": "serio", "field": "lifeExp", "scale": "seq", "palette": "greens", "unit": "años", "desc": f"Esperanza de vida al nacer por provincia ({Y_LIFE}).", "source": "INE, Indicadores Demográficos Básicos"},
     {"key": "lluvia", "label": "Precipitación anual", "group": "serio", "field": "precipYear", "scale": "seq", "palette": "blues_r", "unit": "mm/año", "desc": "Lluvia media anual 2015-2024, interpolada (4 celdas más próximas). La malla de 0,25° (unos 25 km) suaviza la lluvia de montaña: sierras muy lluviosas como Grazalema salen más secas de lo que son.", "source": "E-OBS v31.0e (ECA&D/C3S) · ERA5 vía Open-Meteo en islas"},
     {"key": "terremotos", "label": "Terremotos", "group": "serio", "field": "quakes", "scale": "log", "palette": "inferno", "unit": "sismos M≥3", "desc": "Terremotos de magnitud ≥ 3 con epicentro en el hexágono desde 1980.", "source": "USGS ComCat + EMSC"},
     {"key": "incendios", "label": "Incendios forestales", "group": "serio", "field": "fireHa", "scale": "log", "palette": "heat", "unit": "ha quemadas", "desc": "Hectáreas quemadas 2016-2025 (incendios cartografiados por satélite, asignados por su centro). EFFIS solo cartografía incendios de cierto tamaño (unas 30 ha o más; algo menores en los últimos años): no es la estadística oficial completa.", "source": "EFFIS (Copernicus EMS)"},
@@ -1456,15 +1463,15 @@ LENSES = [
      "desc": "Horas de sol al año. Pasadas las 3.000, el moreno es estructural; por debajo de 2.000, la abuela saca el paraguas por si acaso. " + ("ERA5 calibrado con las estaciones de AEMET" if SUN_OM else "Nubosidad vista desde satélite (celdas de unos 100 km) calibrada con las estaciones de AEMET" if SUN_PW else "Interpolado entre las estaciones de AEMET que miden el sol") + ": los valles, las nieblas locales y los extremos se suavizan.",
      "source": "Open-Meteo (ERA5, 2023) calibrado con normales AEMET 1991-2020" if SUN_OM else "NASA POWER (CERES) calibrado con normales AEMET 1991-2020" if SUN_PW else "AEMET OpenData, normales climatológicas 1991-2020"},
     {"key": "abrigate", "label": "¡Abrígate!", "group": "meme", "field": "tminJan", "scale": "seq", "palette": "blues_r", "unit": "°C", "desc": "Mínima media de enero. Cuanto más escarcha (más claro), más razón tiene la abuela.", "source": "E-OBS v31.0e · ERA5 (2015-2024)"},
-    {"key": "bares", "label": "Bares por 10.000 hab", "group": "meme", "field": "barsPer10k", "scale": "log", "palette": "amber", "unit": "bares/10.000 hab", "desc": "Bares mapeados en OSM por cada 10.000 habitantes (en hexágonos casi vacíos se usa la vecindad). OSM se queda corto: es un mínimo.", "source": "© OpenStreetMap contributors · INE Padrón 2025"},
+    {"key": "bares", "label": "Bares por 10.000 hab", "group": "meme", "field": "barsPer10k", "scale": "log", "palette": "amber", "unit": "bares/10.000 hab", "desc": "Bares mapeados en OSM por cada 10.000 habitantes (en hexágonos casi vacíos se usa la vecindad). OSM se queda corto: es un mínimo.", "source": f"© OpenStreetMap contributors · INE Padrón {Y_PADRON}"},
     {"key": "barIglesia", "label": "Ratio Bar/Iglesia", "group": "meme", "field": "barChurch", "scale": "log", "palette": "puor", "unit": "bares por templo", "desc": "Bares por cada iglesia o ermita. Por debajo de 1 gana el campanario.", "source": "© OpenStreetMap contributors"},
     {"key": "rotondas", "label": "Rotondismo", "group": "meme", "field": "roundabouts100", "scale": "log", "palette": "spectral", "unit": "rotondas/100 km²", "desc": "Rotondas por cada 100 km² (tramos OSM fusionados a < 60 m).", "source": "© OpenStreetMap contributors"},
     {"key": "mercadona", "label": "Distancia al Mercadona", "group": "meme", "field": "mercadonaKm", "scale": "seq", "palette": "viridis", "unit": "km", "desc": "Distancia en línea recta desde el centro del hexágono al Mercadona más cercano.", "source": "© OpenStreetMap contributors"},
-    {"key": "vaciada", "label": "España Vaciada", "group": "meme", "field": "popChange", "scale": "div", "palette": "brbg", "unit": "% desde 2001", "center": 0, "desc": "Variación de población 2001-2025. Marrón: se vacía; verde: crece.", "source": "INE, Cifras oficiales de población"},
-    {"key": "guirimetro", "label": "Guirímetro", "group": "meme", "field": "guiri", "scale": "log", "palette": "magma", "unit": "noches guiri/hab", "desc": "Pernoctaciones de no residentes en hoteles y apartamentos turísticos por habitante de la provincia (2025).", "source": "INE, EOH y EOAP 2025"},
+    {"key": "vaciada", "label": "España Vaciada", "group": "meme", "field": "popChange", "scale": "div", "palette": "brbg", "unit": "% desde 2001", "center": 0, "desc": f"Variación de población 2001-{Y_PADRON}. Marrón: se vacía; verde: crece.", "source": "INE, Cifras oficiales de población"},
+    {"key": "guirimetro", "label": "Guirímetro", "group": "meme", "field": "guiri", "scale": "log", "palette": "magma", "unit": "noches guiri/hab", "desc": f"Pernoctaciones de no residentes en hoteles y apartamentos turísticos por habitante de la provincia ({Y_TOUR}).", "source": f"INE, EOH y EOAP {Y_TOUR}"},
     {"key": "molinos", "label": "Molinos de Don Quijote", "group": "meme", "field": "windTurbines", "scale": "log", "palette": "greens", "unit": "aerogeneradores", "desc": "Aerogeneradores en el hexágono. ¿Gigantes? No, Sancho: molinos.", "source": "© OpenStreetMap contributors"},
     {"key": "castillos", "label": "Castillos por hexágono", "group": "meme", "field": "castles", "scale": "log", "palette": "amber", "unit": "castillos", "desc": "Castillos, torres y fortalezas mapeados. Castilla no se llama así por casualidad.", "source": "© OpenStreetMap contributors"},
-    {"key": "fe", "label": "Fe (templos por 10.000 hab)", "group": "meme", "field": "churchesPer10k", "scale": "log", "palette": "purples", "unit": "templos/10.000 hab", "desc": "Iglesias y ermitas mapeadas en OSM por cada 10.000 habitantes.", "source": "© OpenStreetMap contributors · INE Padrón 2025"},
+    {"key": "fe", "label": "Fe (templos por 10.000 hab)", "group": "meme", "field": "churchesPer10k", "scale": "log", "palette": "purples", "unit": "templos/10.000 hab", "desc": "Iglesias y ermitas mapeadas en OSM por cada 10.000 habitantes.", "source": f"© OpenStreetMap contributors · INE Padrón {Y_PADRON}"},
     {"key": "desigualdad", "label": "Desigualdad (Gini)", "group": "serio", "field": "gini", "scale": "seq", "palette": "reds", "unit": "Gini (0-100)",
      "desc": "Índice de Gini de la renta por persona: 0 si todos ganan lo mismo, 100 si uno se lo lleva todo. Es la media de los Gini municipales ponderada por población, no el Gini del hexágono entero. El INE no lo publica en los municipios más pequeños: el hexágono usa los vecinos que sí tienen dato.",
      "source": "INE, Atlas de Distribución de Renta de los Hogares 2024"},
@@ -1473,8 +1480,8 @@ LENSES = [
     {"key": "maternidad", "label": "Maternidad tardía", "group": "serio", "field": "motherAge", "scale": "seq", "palette": "purples", "unit": "años",
      "desc": "Edad media de la madre al tener un hijo (todos los partos, no solo el primero), por provincia. Primero el máster, luego la hipoteca y luego, si eso, el bebé.", "source": "INE, Indicadores Demográficos Básicos"},
     {"key": "boom", "label": "Boom post-pandemia", "group": "meme", "field": "popChange21", "scale": "div", "palette": "brbg", "unit": "% desde 2021", "center": 0,
-     "desc": "Variación de población 2021-2025 (padrón a 1 de enero). Los que huyeron de Madrid con el teletrabajo salen aquí, pero el grueso es la inmigración: en España mueren más personas de las que nacen desde 2015. Marrón: se vacía; verde: crece.",
-     "source": "INE, Cifras oficiales de población (Padrón 2021 y 2025)"},
+     "desc": f"Variación de población 2021-{Y_PADRON} (padrón a 1 de enero). Los que huyeron de Madrid con el teletrabajo salen aquí, pero el grueso es la inmigración: en España mueren más personas de las que nacen desde 2015. Marrón: se vacía; verde: crece.",
+     "source": f"INE, Cifras oficiales de población (Padrón 2021 y {Y_PADRON})"},
     {"key": "cantera", "label": "Cantera vs Petanca", "group": "meme", "field": "youthVsOld", "scale": "div", "palette": "piyg", "unit": "puntos (% <18 − % 65+)", "center": 0,
      "desc": f"Porcentaje de menores de 18 menos porcentaje de 65 o más. Verde: gana la cantera; rosa: gana la petanca. Spoiler: gana la petanca en el {fmt(_petanca * 100)} % de los hexágonos.", "source": "INE ADRH 2024 (indicadores demográficos)"},
     {"key": "heladas", "label": "Días de helada", "group": "meme", "field": "frostDays", "scale": "seq", "palette": "blues_r", "unit": "días/año",
@@ -1709,7 +1716,7 @@ if mad:
     it.append(pitem(f"La provincia de Madrid genera el {fmt(mad, 1)} % del PIB español ({fmt(PROVT['28']['gdp'] / 1000)} mil M€) con el {fmt(PROVPOP['28'] / SPAIN_POP * 100, 1)} % de la población.", "28", prov="28"))
 p, v = ptop("unemp", hi=False)[0]
 p2, v2 = ptop("unemp")[0]
-it.append(pitem(f"Paro EPA 2025: del {fmt(v, 1)} % de {PN(p)} al {fmt(v2, 1)} % de {PN(p2)}.", p2))
+it.append(pitem(f"Paro EPA {Y_EPA}: del {fmt(v, 1)} % de {PN(p)} al {fmt(v2, 1)} % de {PN(p2)}.", p2))
 c, v = ctop("incomePerson")[0]
 it.append(citem(f"La ciudad con más renta por persona es {CN(c)}: {fmt(v)} € netos al año (INE ADRH 2024).", c))
 p, v = ptop("gvaPerWorker")[0]
@@ -1784,7 +1791,7 @@ ADV.append({"key": "abuela", "name": "La Abuela", "role": "Ministra de Abrigos y
 # Guía de Guiris
 it = []
 p, v = ptop("hotelNights")[0]
-it.append(pitem(f"{PN(p)} encabeza las pernoctaciones hoteleras: {fmtM(v)} noches en 2025 (INE EOH).", p, prov=p))
+it.append(pitem(f"{PN(p)} encabeza las pernoctaciones hoteleras: {fmtM(v)} noches en {Y_TOUR} (INE EOH).", p, prov=p))
 p, v = ptop("hotelForeignSh", filt=lambda p: (PROVT[p].get("hotelNights") or 0) > 1e6)[0]
 it.append(pitem(f"En {PN(p)} el {fmt(v * 100, 0)} % de las noches de hotel son de no residentes. Guirilandia oficial.", p, prov=p))
 pool = [c for c in CODES if MT[c].get("touristNightsPc") is not None and (mpop(c) or 0) >= 5000]
@@ -1797,7 +1804,7 @@ h = int(PHEX["cult:topVisited"][tv_items.index(tv)])
 h = next((w["hex"] for w in WONDERS if w["id"] == cur_id("topVisited", tv)), h)  # its wonder's hex (moved off a taken hex)
 it.append(item(f"El monumento más visitado con cifra oficial: {tv[2]}, {fmtM(tv[3])} visitantes ({tv[4]}).", hex=h))
 gs = sum(GUIRI_P.get(p, 0) * PROVPOP.get(p, 0) for p in PCODES)
-it.append(item(f"En total, {fmtM(gs)} noches de no residentes en hoteles y apartamentos turísticos en 2025: {fmt(gs / SPAIN_POP, 1)} por habitante."))
+it.append(item(f"En total, {fmtM(gs)} noches de no residentes en hoteles y apartamentos turísticos en {Y_TOUR}: {fmt(gs / SPAIN_POP, 1)} por habitante."))
 ADV.append({"key": "guiris", "name": "Guía de Guiris", "role": "Turismo y chanclas con calcetines", "avatar": "🧳",
             "quote": "Sangría, paella y flamenco: el pack completo, señores.", "items": it})
 
@@ -1848,7 +1855,7 @@ if ccv:
         it.append(item("I+D"))
 tt = sorted(((k, v["tertiary"]) for k, v in SC.items() if v.get("tertiary") is not None), key=lambda t: -t[1])
 if tt:
-    it.append(item(f"Estudios superiores (25-64 años): del {fmt(tt[0][1], 1)} % en {CCAAN.get(tt[0][0])} al {fmt(tt[-1][1], 1)} % en {CCAAN.get(tt[-1][0])} (Eurostat 2025)."))
+    it.append(item(f"Estudios superiores (25-64 años): del {fmt(tt[0][1], 1)} % en {CCAAN.get(tt[0][0])} al {fmt(tt[-1][1], 1)} % en {CCAAN.get(tt[-1][0])} (Eurostat {Y_TERT})."))
 c, v = ctop("universities")[0]
 it.append(citem(f"La ciudad con más sedes universitarias en OSM es {CN(c)}: {fmt(v)}.", c))
 p, v = ptop("universitiesPer100k", filt=lambda p: (PROVPOP.get(p) or 0) > 100000)[0]
@@ -1876,7 +1883,7 @@ ADV.append({"key": "castillos", "name": "Capitán de Castillos", "role": "Minist
 it = []
 lose = [c for c in CODES if MT[c].get("popChange") is not None]
 nl = sum(1 for c in lose if MT[c]["popChange"] < 0)
-it.append(item(f"{fmt(nl)} de {fmt(len(lose))} municipios con dato en 2001 y 2025 ({fmt(nl / len(lose) * 100, 0)} %) tienen hoy menos habitantes que en 2001 (INE)."))
+it.append(item(f"{fmt(nl)} de {fmt(len(lose))} municipios con dato en 2001 y {Y_PADRON} ({fmt(nl / len(lose) * 100, 0)} %) tienen hoy menos habitantes que en 2001 (INE)."))
 p, v = ptop("dens", hi=False)[0]
 it.append(pitem(f"{PN(p)} tiene {fmt(v, 1)} habitantes por km². Sí, Teruel existe; y {PN(p)} también.", p, prov=p))
 p, v = ptop("popChange", hi=False)[0]
@@ -1900,7 +1907,7 @@ for a in ADV:
     assert 4 <= len(a["items"]) <= 7, (a["key"], len(a["items"]))
 
 # ------------------------------------------------------------------ explorer tables
-SRC_SOCIO = {"pop": "INE Padrón 2025", "pop2001": "INE Padrón", "popChange": "INE Padrón", "popPeakYear": "INE Padrón"}
+SRC_SOCIO = {"pop": f"INE Padrón {Y_PADRON}", "pop2001": "INE Padrón", "popChange": "INE Padrón", "popPeakYear": "INE Padrón"}
 
 
 def fdef(label, unit, desc, source):
@@ -1913,12 +1920,12 @@ for k, d in socio["fields"].items():
         MF[k] = fdef(d["label"], d.get("unit", ""), d.get("desc", ""), f"INE ({d.get('year')})" if k != "tertiary" else "Eurostat")
 for k in ("biz", "bizSh_ind", "bizSh_constr", "bizSh_comtrhost", "bizSh_serv", "unempReg", "hotelNights", "aptNights"):
     d = econ["fields"][k]
-    MF[k] = fdef(d["label"], d.get("unit", ""), d.get("desc", ""), {"biz": "INE DIRCE 2025", "unempReg": "SEPE 2026-10"}.get(k[:3] if k.startswith("biz") else k, "INE"))
+    MF[k] = fdef(d["label"], d.get("unit", ""), d.get("desc", ""), {"biz": f"INE DIRCE {Y_DIRCE}", "unempReg": "SEPE " + _SEPE_YM}.get(k[:3] if k.startswith("biz") else k, "INE"))
 MF.update({
     "area": fdef("Superficie", "km²", "Superficie oficial (Wikidata P2046); es-atlas donde falta o no cuadra", "Wikidata / IGN es-atlas"),
     "dens": fdef("Densidad", "hab/km²", "Población / superficie", "INE + Wikidata"),
-    "bizPer1k": fdef("Empresas por 1000 hab", "empresas/1000 hab", "Empresas activas por mil habitantes", "INE DIRCE 2025"),
-    "touristNightsPc": fdef("Pernoctaciones por habitante", "noches/hab", "Hoteles + apartamentos turísticos (solo puntos turísticos INE)", "INE EOH/EOAP 2025"),
+    "bizPer1k": fdef("Empresas por 1000 hab", "empresas/1000 hab", "Empresas activas por mil habitantes", f"INE DIRCE {Y_DIRCE}"),
+    "touristNightsPc": fdef("Pernoctaciones por habitante", "noches/hab", "Hoteles + apartamentos turísticos (solo puntos turísticos INE)", f"INE EOH/EOAP {Y_TOUR}"),
     "bic": fdef("BIC", "BIC", "Bienes de Interés Cultural en Wikidata (recuento relativo)", "Wikidata"),
     "bars": fdef("Bares", "bares", "Bares en OSM (mínimo)", "OSM"),
     "barsPer10k": fdef("Bares por 10.000 hab", "bares/10.000 hab", "", "OSM + INE"),
@@ -1943,7 +1950,7 @@ MF.update({
     "frostDays": fdef("Días de helada", "días/año", "", "E-OBS / ERA5"),
     **({"sunHours": fdef("Horas de sol", "h/año", SUN_HOW[:1].upper() + SUN_HOW[1:], "Open-Meteo / AEMET" if SUN_OM else "NASA POWER / AEMET" if SUN_PW else "AEMET")} if SUN else {}),
     "pop2021": fdef("Población 2021", "hab", "Habitantes empadronados a 1 de enero de 2021", "INE Padrón"),
-    "popChange21": fdef("Boom post-pandemia", "%", "Variación de población 2021-2025 (padrón a 1 de enero)", "INE Padrón"),
+    "popChange21": fdef("Boom post-pandemia", "%", f"Variación de población 2021-{Y_PADRON} (padrón a 1 de enero)", "INE Padrón"),
 })
 # round 3: the figures of the two municipal lenses, under the names of their hexes.json columns (a lens finds its variable)
 _ED_DESC = "Población de 15 años o más con estudios superiores terminados (universidad o FP de grado superior)"
@@ -1974,11 +1981,11 @@ for k in ("gdp", "gdpPc", "gva", "gvaPerWorker", "empTot", "gvaSh_agri", "gvaSh_
     d = econ["fields"][k]
     PF[k] = fdef(d["label"], d.get("unit", ""), d.get("desc", ""), "INE" if k in ("gdp", "gdpPc", "hotelNights", "hotelForeignSh", "aptNights", "biz") else ("SEPE" if k == "unempReg" else "Eurostat"))
 PF.update({
-    "pop": fdef("Población", "hab", "Suma de municipios (Padrón 2025)", "INE"),
+    "pop": fdef("Población", "hab", f"Suma de municipios (Padrón {Y_PADRON})", "INE"),
     "area": MF["area"], "dens": MF["dens"], "popChange": fdef("Variación de población desde 2001", "%", "", "INE"),
-    "popChange21": fdef("Boom post-pandemia", "%", "Variación de población 2021-2025 (suma de municipios)", "INE"),
+    "popChange21": fdef("Boom post-pandemia", "%", f"Variación de población 2021-{Y_PADRON} (suma de municipios)", "INE"),
     "rd_pct_gdp": fdef("Gasto en I+D (CCAA)", "% PIB", "Dato de la comunidad autónoma", "Eurostat / INE 2024"),
-    "guiri": fdef("Guirímetro", "noches/hab", "Pernoctaciones de no residentes (hoteles + apartamentos) por habitante", "INE EOH/EOAP 2025"),
+    "guiri": fdef("Guirímetro", "noches/hab", "Pernoctaciones de no residentes (hoteles + apartamentos) por habitante", f"INE EOH/EOAP {Y_TOUR}"),
     "bars": MF["bars"], "barsPer10k": MF["barsPer10k"], "churches": MF["churches"], "churchesPer10k": MF["churchesPer10k"],
     "barChurch": MF["barChurch"], "castles": MF["castles"], "castlesPer1000km2": fdef("Castillos por 1000 km²", "castillos/1000 km²", "", "OSM"),
     "museums": MF["museums"], "universities": MF["universities"], "roundabouts": MF["roundabouts"],
@@ -2110,7 +2117,7 @@ SRC_INFO = {  # id: (nameEs, group, note, cached files under work/raw)
                 ["geo/clc/*", "geo/idee_ocs_caps.xml"]),
     "ne_rivers": ("Natural Earth: ríos a escala 1:10 millones (y suplemento europeo)", "territorio",
                   "Escala 1:10 millones: solo los ríos principales.", ["geo/ne_10m_rivers.geojson", "geo/ne_10m_rivers_europe.geojson"]),
-    "ine_padron": ("Cifras oficiales de población (revisión del Padrón municipal) 1996-2025", "gente",
+    "ine_padron": (f"Cifras oficiales de población (revisión del Padrón municipal) 1996-{Y_PADRON}", "gente",
                    "Población a 1 de enero; los municipios creados después de 2001 no tienen dato de 2001.", ["socio/t29005.csv"]),
     "ine_adrh": ("Atlas de Distribución de Renta de los Hogares (ADRH)", "gente",
                  "Sale de datos fiscales; el INE no publica la renta de los municipios muy pequeños ni el Gini de los pequeños (secreto estadístico).",
@@ -2128,17 +2135,17 @@ SRC_INFO = {  # id: (nameEs, group, note, cached files under work/raw)
                      "Por provincia solo se publican siete ramas: el desglose fino solo existe por comunidad.", ["economy/gva.json"]),
     "eurostat_emp": ("Empleo por región NUTS 3 (nama_10r_3empers)", "economia",
                      "Las mismas siete ramas que el VAB; cuenta el empleo donde se trabaja, no donde se vive.", ["economy/emp.json"]),
-    "ine_dirce": ("DIRCE: empresas por municipio y actividad principal (2025)", "economia",
+    "ine_dirce": (f"DIRCE: empresas por municipio y actividad principal ({Y_DIRCE})", "economia",
                   "Cuenta empresas, no trabajadores, y solo da el desglose por actividad en los municipios grandes.", ["economy/dirce_4721.csv"]),
-    "ine_eoh": ("Encuesta de Ocupación Hotelera 2025", "economia",
+    "ine_eoh": (f"Encuesta de Ocupación Hotelera {Y_TOUR}", "economia",
                 "Por municipio solo hay dato en los puntos turísticos, algunos con menos de doce meses publicados; el resto de la provincia se reparte por población.",
                 ["economy/eot_2074.csv", "economy/eot_2078.csv"]),
-    "ine_eoap": ("Encuesta de Ocupación en Apartamentos Turísticos 2025", "economia",
+    "ine_eoap": (f"Encuesta de Ocupación en Apartamentos Turísticos {Y_TOUR}", "economia",
                  "Solo hay dato en los puntos turísticos y en las provincias con más pernoctaciones.", ["economy/eot_2082.csv", "economy/eot_2063.csv"]),
     "eurostat_rd": ("Gasto en I+D por sector y región NUTS 2 (rd_e_gerdreg)", "economia", "Solo hay dato por comunidad autónoma.",
                     ["economy/rd_eurostat.json"]),
     "sepe_paro": ("Paro registrado por municipios (SEPE, fichero mensual)", "economia",
-                  "Es paro registrado, no la tasa de la EPA; no se publica la cifra de los municipios con entre 1 y 4 parados.", ["economy/paro_2026.csv"]),
+                  "Es paro registrado, no la tasa de la EPA; no se publica la cifra de los municipios con entre 1 y 4 parados.", ["economy/paro_%d.csv" % vintage.SEPE_YEAR]),
     "wikidata": ("Wikidata (consultas SPARQL)", "curadas",
                  "Enciclopedia colaborativa: la cobertura es incompleta y los BIC son un índice relativo, no el registro oficial del Ministerio de Cultura.",
                  ["culture/wd_*.json", "culture/wbsearch_cache.json"]),

@@ -1,8 +1,0 @@
-# Python packages of the data pipeline (work/scripts). Versions are the ones the published data was built with.
-#   uv venv work/.venv && uv pip install --python work/.venv/bin/python -r work/requirements.txt
-numpy==2.5.5
-shapely==2.2.0
-pyproj==3.8.0
-requests==2.34.2
-pillow==13.0.0
-h5py==3.16.0   # only climate/eobs_grid.py (reads the E-OBS NetCDF files)

@@ -9,6 +9,8 @@ RAW = os.path.join(WORK, 'raw', 'economy')
 OUT = os.path.join(WORK, 'out')
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import eurostat as E
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import vintage
 
 notes = []
 
@@ -81,7 +83,7 @@ def F(key, label, unit, level, source, year, desc):
     fields[key] = {'label': label, 'unit': unit, 'level': level, 'source': source, 'year': year, 'desc': desc}
 
 # ---------------- 1a. GDP: INE Contabilidad Regional (provincial) ----------------
-GDP_YEAR = '2024'
+GDP_YEAR = vintage.GDP_YEAR
 def cre(fn, key, scale):
     out_p, out_c = {}, {}
     for r in read_ine_csv(fn):
@@ -175,7 +177,7 @@ G = {'Industria':'ind','F Construcción':'constr','Comercio, transporte y hostel
 GL = {'ind':'Industria','constr':'Construcción','comtrhost':'Comercio, transporte y hostelería','ict':'Información y comunicaciones',
       'fin':'Actividades financieras y de seguros','inmo':'Actividades inmobiliarias','prof':'Actividades profesionales y técnicas',
       'edusan':'Educación, sanidad y servicios sociales','otros':'Otros servicios personales','serv':'Resto de servicios (sin comercio/transporte/hostelería)'}
-DY = '2025'
+DY = vintage.DIRCE_YEAR
 mb = defaultdict(dict); pb = defaultdict(dict); nb = {}; seen = set()
 for r in read_ine_csv('dirce_4721.csv'):
     if r['Periodo'] != DY: continue
@@ -218,7 +220,7 @@ notes.append(f'DIRCE {DY}: {len(seen - {c for c,d in mb.items() if "tot" in d})}
 notes.append(f'DIRCE {DY}: total de empresas para {sum(1 for c in muni if "biz" in muni[c])} municipios; desglose completo en 9 grupos para {full}; desglose en 4 grupos (ind/constr/comtrhost/serv) para otros {part}; el resto solo total (INE no publica el detalle por secreto estadístico/tamaño). "serv" = servicios excepto comercio, transporte y hostelería.')
 
 # ---------------- 3. Tourism: EOH (hotels) + EOAP (apartments) ----------------
-TY = '2025'
+TY = vintage.TOURISM_YEAR
 def eot_prov(fn):
     out = defaultdict(lambda: defaultdict(float)); months = defaultdict(set)
     outc = defaultdict(lambda: defaultdict(float))
@@ -345,7 +347,7 @@ def paro(fn):
             if len(row) < 10: continue
             rows[row[0]][row[6].strip().zfill(5)] = row
     return hdr, rows
-hdr, pr26 = paro('paro_2026.csv')
+hdr, pr26 = paro('paro_%d.csv' % vintage.SEPE_YEAR)
 LM = max(pr26)
 lt5 = 0
 for code, row in pr26[LM].items():

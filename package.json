@@ -1,0 +1,11 @@
+{
+  "name": "taifas",
+  "private": true,
+  "description": "España en hexágonos: datos públicos reales con alma de juego de estrategia",
+  "scripts": {
+    "qa": "node site/qa/check.mjs --dist site/dist --port 8891 --out .qa --viewports desktop,laptop,mobile,landscape"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.1"
+  }
+}

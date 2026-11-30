@@ -1,33 +1,61 @@
-# TAIFAS — España en hexágonos (contrato del proyecto)
+# The data pipeline (`work/`)
 
-A 4X-strategy-style hex map of Spain filled with **real public data**, translated into game
-language, with a **half-meme** Spanish tone (humor in names, flavor text and advisors; the numbers
-are always real and sourced). Inspired by a US version someone built from 31 public sources.
-Everything user-facing is in **Spanish (Spain)**.
+Python scripts that turn public sources into the nine JSON files of the website. One folder per topic in `scripts/`;
+`run.py` runs them in order. This file documents how to rebuild the data and the format of what comes out.
 
-## Ground rules (all agents)
+## Rebuilding the data
 
-- ROOT = the folder that holds `work/` and `site/` (the repository root; every script finds it from its own
-  path, none has it written in). Pipeline lives in `ROOT/work`, the website in `ROOT/site`.
-- Python: `ROOT/work/.venv/bin/python -I` with the packages of `work/requirements.txt` (numpy, shapely 2, pyproj,
-  requests, pillow, h5py; add one with `uv pip install --python ROOT/work/.venv/bin/python <pkg>` and list it there).
-  Node 26 is also there.
-- Downloads are untrusted data: put them in `work/raw/<agent>/` (one dir per agent), scripts in
-  `work/scripts/<agent>/`, never run code from `raw/`. Always send a User-Agent
-  `taifas-hexmap/0.1 (educational project)`; be gentle with rate limits (sleep between calls, retry
-  with backoff). Cache downloads so re-runs don't re-download.
-- **Never invent numbers.** If a source fails, try an alternative; if all fail, leave the field out
-  and say so in `notes`. Curated lists (e.g. fiestas) are allowed only if each item is a well-known
-  fact and the list is labeled `curated` in its source entry.
-- Only touch your own files. Data agents write only `work/raw/<agent>/`, `work/scripts/<agent>/`,
-  `work/out/<agent>.json` and `work/out/<agent>.md`.
-- Codes: municipality = INE 5-digit string `"PPMMM"` (e.g. Madrid `"28079"`); province = 2-digit
-  string `"01".."52"`; CCAA = INE 2-digit string `"01".."19"` (01 Andalucía … 13 Madrid … 18 Ceuta,
-  19 Melilla). Always zero-padded strings.
-- Coverage: peninsula + Baleares + Canarias + Ceuta + Melilla. Andorra/Gibraltar/Portugal are not
-  in the grid.
+Nothing here has to be run to work on the website: `site/data/*.json` and `work/out/` are in git.
 
-## Per-source output: `work/out/<agent>.json`
+```
+make data          # from the repository root: creates .venv from requirements.txt and runs work/run.py
+make data-check    # the same, and fails if any published figure changed (git diff on work/out and site/data)
+make data-list     # the steps, in order
+```
+
+`work/run.py` is the pipeline: its `STEPS` list is the order, and `python work/run.py --help` shows how to run one
+topic or continue from one. Without `make`: install `requirements.txt` in any Python 3.12+ and run `python work/run.py`.
+
+- **Cache.** Every step keeps what it downloads in `work/raw/<topic>/` (about 2.4 GB, not in git) and answers from
+  there when the file exists. To refresh a source, delete its cached file and run again;
+  `python work/scripts/fetch_inputs.py --check` compares 23 fixed-URL inputs with their live versions without writing.
+- **Two downloads are in git** because not everyone can repeat them: the Open-Meteo answers
+  (`raw/climate/om_batches/`, `lattice2.json`; the free archive has a daily quota that the full lattice does not fit
+  in, so the published data uses the 90 points that arrived) and the AEMET sunshine normals
+  (`raw/climate/aemet_sun.json`; AEMET needs a personal key). Their steps only run with
+  `python work/run.py --refresh openmeteo` or `--refresh aemet` (key in `.env`, see `.env.example`).
+- **Years.** The choices a refresh has to revisit are in `scripts/vintage.py` (which year of GDP, DIRCE, tourism and
+  SEPE; the sun pattern; the INE tables). The texts of the site take every year from the data. The climate window
+  (2015-2024), the fire years (2016-2025) and the curated lists of `culture/build.py` are written in their scripts.
+- **A rebuild with no new data changes no file**: `built` in `meta.json` is kept, and the `retrieved` dates of
+  `meta.sources` come from the dates of the cached downloads.
+
+Things a rerun will not tell you:
+
+- **Moving sources.** Natural Earth comes from the `master` branch, not a tag. INE, SEPE and EMSC serve the latest data
+  at the same URL, and Wikidata and OpenStreetMap change every day: a refresh changes counts.
+- **Wikidata is slow and unordered.** The two big BIC queries of `culture/build.py` can answer 502/504 or 429; the
+  cache keeps what already arrived, so wait a few minutes and run again. Rows come in no fixed order: a fresh
+  `unescoParts` list has the same items in another order.
+- **`culture/fetch_wd.py`** is the first exploration and is not a step: nothing reads what it writes.
+- The join asks every `meta.sources` url (`--no-url-check` skips it) and stops if a published id of
+  `out/ids.lock.json` disappears or moves. It prints `ERRORS: none` and exits with 0 when every check passes; any
+  error exits with 1 (the files are already written: do not publish them as they are).
+
+VERIFIED_PLACEHOLDER
+
+## Conventions
+
+- Codes are always zero-padded strings: municipality = INE 5 digits `"PPMMM"` (Madrid `"28079"`); province = 2 digits
+  `"01".."52"`; region (CCAA) = INE 2 digits `"01".."19"` (01 Andalucía … 13 Madrid … 18 Ceuta, 19 Melilla).
+- Coverage: peninsula, Baleares, Canarias, Ceuta and Melilla. Andorra, Gibraltar and Portugal are not in the grid.
+- **No invented numbers.** If a source fails the field is left out and a line in `notes` says so. Hand-made lists are
+  allowed only when every item is a well-known fact, and their source entry carries `"curated": true`.
+- Downloads are untrusted data: they go to `work/raw/<topic>/`, nothing there is ever executed, and every request
+  sends the User-Agent `taifas-hexmap/0.1 (educational project)`, waits between calls and retries with backoff.
+- One folder per topic: `scripts/<topic>/` writes `raw/<topic>/` (cache) and `out/<topic>.json` + `out/<topic>.md`.
+
+## Per-source output: `work/out/<topic>.json`
 
 ```json
 {
@@ -45,13 +73,13 @@ Everything user-facing is in **Spanish (Spain)**.
 }
 ```
 Each `point` item is `[lon, lat, name, ...extra values in the order of "fields" after name]`.
-Keep numbers rounded sensibly (≤4 significant decimals). Also write `work/out/<agent>.md`: a short
+Keep numbers rounded sensibly (≤4 significant decimals). Also write `work/out/<topic>.md`: a short
 human report (fields, coverage counts, what failed).
 Round 3 adds two such files: `work/out/censo.json` (`scripts/socio/censo.py`; fields `pop15`, `eduHigherN`, `eduHigher`,
 `pop1664` per municipality and province, source `ine_censo`) and `work/out/ways.json` (`scripts/geo/ways.py`; keys
 `roads`, `rail`, `ave` as in geo.json, plus `counts`, `checks` and the sources `ne_roads`, `ne_railroads`, `renfe_gtfs`).
 
-## Geo module (owned by agent `geo`)
+## Geo module
 
 `work/scripts/geo/geo.py` importable by others (`sys.path.insert`), exposing:
 - `project(lon, lat) -> (x, y)` in metres, EPSG:3035 (LAEA Europe), y north-up, **with the
@@ -182,7 +210,7 @@ All coordinates are projected metres (post-inset), y north-up (the frontend flip
   "resourceCounts":{...},"disclaimers":[...],"jokes":[...],"droppedLenses":[...],"counts":{...},
   "method":{...},"howYieldsParts":{...}}`
   - `sources[]`: `{name, publisher, url, license, year, curated, id, nameEs, licenseEs, group, usedFor, retrieved,
-    files, bytes, note}`. `id` = the agent's source id (`ine_epa`, `osm`...). `licenseEs` = the license in Spanish, to
+    files, bytes, note}`. `id` = the topic's source id (`ine_epa`, `osm`...). `licenseEs` = the license in Spanish, to
     print instead of `license` (equal to it where it was already Spanish). `url` = a page a person can open (the agents
     keep the endpoint they downloaded from); `""` when there is no single page (`curated_visits`: each monument cites
     its own source in `wonders[].source`). `nameEs` = Spanish name. `group` = `territorio | gente | economia | clima |
@@ -219,109 +247,3 @@ changes, a wonder or city that vanishes or changes hex). New ids are appended by
 `--out DIR` checks but does not touch the lock. To accept a deliberate change, edit the lock by hand.
 A new curated wonder gets a new id in its list in `work/scripts/culture/build.py` (`TOP`, `LIGA`, `MEME`, `OAPN`);
 never renumber the others.
-
-## Rebuilding the data
-
-`site/data/*.json` and `work/out/` are in git; `work/raw/` (the downloads, about 2.4 GB) is not. Nothing here has to be
-run to work on the website. Every script caches what it downloads in `work/raw/<topic>/` and answers from the cache when
-it exists: **to refresh a source, delete its cached file and run the step again.** All commands run from `work/`.
-
-Setup: `uv venv .venv && uv pip install --python .venv/bin/python -r requirements.txt`. AEMET needs a key of your own
-in `ROOT/.env` (`AEMET_API_KEY=...`, not in git); nothing else needs an account.
-
-**0. Inputs with no fetcher of their own.** `.venv/bin/python -I scripts/fetch_inputs.py` downloads the 26 files that the
-first build fetched by hand (es-atlas boundaries, Natural Earth, INE tables, SEPE, Eurostat, EMSC, E-OBS, one Wikipedia
-page); the list with every URL is in that file. It never overwrites: `--refresh socio/t29005.csv` replaces one file,
-`--check` compares the live files with `work/raw` without writing. Run it before anything else.
-
-| # | topic | commands, in order | writes |
-|---|---|---|---|
-| 1 | geo | `scripts/geo/s1_grid.py`, `s2_elev.py`, `s3_clc.py`, `s4_layers.py`, `s5_write.py` (`s6_preview.py` draws a check image); then `scripts/geo/ways.py` (`--preview PNG`) | `out/grid.json`, `munis.json`, `muni_hex_weights.json`, `geo_layers.json`, `ways.json` |
-| 2 | socio | `scripts/socio/dl.py`, `scripts/socio/build.py`; `scripts/socio/censo.py` | `out/socio.json`, `out/censo.json` |
-| 3 | economy | `scripts/economy/probe.py raw/economy scripts/economy` (fetches the four Eurostat regional files), `scripts/economy/build.py .` | `out/economy.json` |
-| 4 | osm | `scripts/osm/fetch.py` (Overpass, slow; layer names as arguments to fetch only some), `scripts/osm/build.py` | `out/osm.json` |
-| 5 | climate | `lattice.py`, `fetch_climate.py 2015-01-01 2024-12-31 10`, `lattice2.py`, `LATTICE=lattice2.json` + the same `fetch_climate.py` line, `eobs_grid.py`, `fetch_power.py`, `fetch_quakes.py`, `build_quakes.py`, `fetch_fires.py`, `assemble.py`; then the sun lens: `fetch_aemet_sun.py`, `fetch_power_sun.py`, `calibrate_sun.py --pattern power` (all in `scripts/climate/`) | `out/climate.json`, `out/sun.json` |
-| 6 | culture | `scripts/culture/build.py` (needs `out/munis.json` from geo; asks Wikidata for whatever is not cached) | `out/culture.json` |
-| 7 | join | `scripts/join/build_site_data.py` (options: `--out DIR` for a test copy, `--no-url-check`), then from ROOT `python3 -I work/scripts/join/patch_site_data.py site/data` (thousands dot in 4-digit counts), then `python3 -I site/build.py --preview` | `site/data/*.json`, `site/dist/` |
-
-Topics 2 to 6 do not depend on each other; socio, economy and culture read geo's `out/munis.json` or its module, so geo goes first. The join prints `ERRORS: none` and exits with 0 when every check
-passes; any error exits with 1 (the files are already written: do not publish them as they are). Regenerating without new
-source data must not change any existing key or value: compare with the JSON of git HEAD (only `built` changes; the
-`retrieved` dates of `meta.sources` and the OpenStreetMap query date come from the dates of the cached downloads).
-
-Things a rerun will not tell you:
-
-- **Sun lens.** `calibrate_sun.py` without `--pattern power` picks the Open-Meteo pattern when `raw/climate/sun_om.json`
-  exists; the published `out/sun.json` was made with `power`.
-- **Open-Meteo quota.** The first `fetch_climate.py` run was cut by the free daily quota, which is why `lattice2.py` (a
-  smaller lattice) and E-OBS/NASA POWER exist. A fresh fetch may get more or fewer points than the cached
-  `raw/climate/om_batches/`, and the climate fields move with it.
-- **Years written by hand.** A new vintage needs these looked at: `SEPE_YEAR` in `scripts/fetch_inputs.py` and the
-  `paro_<year>.csv` name in `economy/build.py`; the years in `economy/build.py`; the period in `climate/fetch_fires.py`,
-  `fetch_quakes.py` and `eobs_grid.py` (and the E-OBS file name, which carries version and period); the texts
-  "2001-2025" and the 2021 baseline of the «boom» lens in `join/build_site_data.py`; the curated figures (visitors,
-  stadiums, wine regions) in `culture/build.py`.
-- **Moving sources.** Natural Earth comes from the `master` branch, not a tag. INE, SEPE and EMSC serve the latest data
-  at the same URL, and Wikidata and OpenStreetMap change every day: a refresh changes counts.
-- **Wikidata lists in `culture/fetch_wd.py`** are the first exploration; nothing reads its `bic_direct`, `bic_up` or
-  `do_wine`. The queries the build uses are in `culture/build.py`, `culture/resolve.py` and the join.
-
-- **Wikidata is slow and unordered.** The two big BIC queries of `culture/build.py` can answer 502/504 or 429; the
-  cache keeps what already arrived, so wait a few minutes and run the build again. Rows come in no fixed order: a
-  fresh `unescoParts` list has the same items in another order.
-
-- **`socio/dl.py` fetches more than it needs.** It downloads the 167 ADRH tables of three indicators (about 2 GB;
-  the first build was stopped at 106 of them); `socio/build.py` reads ten.
-
-Checked on 30-Nov-2026, in copies outside the repository:
-
-- **Downloads.** `fetch_inputs.py --check` found 24 of the 26 files byte-identical to `work/raw` (the two EMSC lists
-  had new earthquakes).
-- **Computation.** With `work/raw` as it is and an empty `work/out`, every step of the table ran (except
-  `fetch_climate.py`, which would spend the Open-Meteo quota) in about six minutes, and the 13 JSON of `work/out` and
-  the 9 of `site/data` came out byte-identical to git, apart from `built` in `meta.json`.
-- **From an empty cache.** Only `eobs_grid.py` (identical) and `culture/build.py` (same output except what Wikidata
-  changed in four days: BIC counts in 12 municipalities, three coordinates, one UNESCO component id).
-
-Not checked: downloading geo, socio, economy, osm and climate again from nothing.
-
-## Link parameters (`#hash`, read by `applyHash` in `site/src/app.js`)
-
-Never rename or remove one; only add.
-
-| param | value | meaning |
-|---|---|---|
-| `l=` | lens key | active lens (`l=bares`) |
-| `c=` | INE 5-digit code | open city sheet (`c=28079`); excludes `p=` |
-| `p=` | province code (2 digits) | open province sheet (`p=44`), only when no city is open |
-| `a=` | advisor key | open advisor panel (`a=cunado`) |
-| `e=` | `1` | Explorer open |
-| `v=` | `x,y,hexPx` | view centre and zoom. **`v=` is in the data's coordinates** (hexes.json metres, Canarias in its original box), whatever the screen does with the inset (in portrait phones the box moves under Andalucía and `v=` is translated back). Left out while the map has not been moved: whoever opens the link gets Spain fitted to their screen |
-| `al=` | section | open Almanaque section (`como`, `rendimientos`, `terreno`, `lentes`, `recursos`, `maravillas`, `fuentes`, `avisos`), written and read by the share lane through `A.almanacSection()` / `A.openAlmanac()` |
-| `vw=`, `vh=` | pixels | width and height of the sender's free map area when `v=` was written; the receiver scales `hexPx` so the same piece of map fits its own screen. Only travel with `v=` |
-| `m=` | INE 5-digit code | municipality pinned on the map without a sheet (`m=28028`), only when neither `c=` nor `p=` is open |
-| `k=` | layer keys, comma-separated | map layers switched **off** (`k=caminos,recursos`; keys of `M.layers()`: `recursos`, `maravillas`, `rios`, `fronteras`, `carteles`, `nombres`, `caminos`). Left out while every layer is on |
-| `ex=` | `<ds>,<x>,<y>,<logX><logY>,<sort>[,…]` | Explorer state (opens it, like `e=1`): dataset `munis` or `provs`, the two variables, two `0`/`1` flags for the log axes and the sort column (`-key` from the highest). Optional parts after those, in any order: size filter (`1000` or `20000`), rows left out (`x51-52`) and province filter (`p16`, municipalities only). Written by `T.explorer.state()`, read by `T.explorer.show()` |
-
-Unknown or broken values are ignored without error.
-
-## Browser storage (`localStorage`, all keys prefixed `taifas:`)
-
-Per-viewer conveniences only (it can be empty or blocked; the site works without it). Values are JSON unless noted.
-
-| key | written by | value |
-|---|---|---|
-| `taifas:lens` | ui/lenses.js | last lens key |
-| `taifas:explorer` | ui/explorer.js | `{ds, x, y, logX, logY}`: last dataset and axes |
-| `taifas:visited` | app.js | `true` after the first visit (no welcome «bando» again) |
-| `taifas:topbar` | ui/topbar.js | plain string `"tesoro"` (default) or `"lideres"`: Tesoro del Reino or leaders per yield |
-| `taifas:almanac` | ui/help.js | last Almanaque section read (`"como"`, `"fuentes"`...; the keys of `al=`): it reopens there |
-
-## Tone guide (memes)
-
-Spanish-from-Spain internet humor, affectionate, never mean or political: siesta, guiris, tapas y
-bares, el cuñado que lo sabe todo, la abuela ("¡abrígate!"), España vaciada, rotondas, molinos de
-Don Quijote, Mercadona, "Canarias en su cajita", "Sí, Teruel existe", Portugal as "Aquí hay
-dragones", fiestas. No real living people, no political parties, no regional insults, no
-impersonating brands (mentioning them as data is fine). The 4X look is generic: do not use any
-existing game's name, logo, art, icons or UI.

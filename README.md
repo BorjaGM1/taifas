@@ -16,74 +16,57 @@ maravillas y asesores. Los números son de verdad y cada uno lleva su fuente. In
 - **Almanaque** con el método, las lentes, los recursos, las 88 maravillas y todas las fuentes.
 - **Compartir**: el enlace recuerda la vista, la lente y lo que esté abierto.
 
+## Empezar
+
+Para ver la web en local solo hace falta Python 3 y `make`:
+
+```bash
+make serve
+```
+
+y abrir <http://127.0.0.1:8890/preview.html>. Los datos ya vienen construidos en el repositorio.
+
+| | |
+|---|---|
+| `make build` | junta `site/src/` en `site/dist/index.html` y copia los datos |
+| `make serve` | lo anterior y un servidor local |
+| `make qa` | abre la web en cuatro tamaños de pantalla y falla si hay errores de consola (pide Node y Chrome) |
+| `make data` | rehace los datos desde las fuentes (pide Python 3.12 o superior; baja unos 2 GB la primera vez) |
+| `make data-check` | lo mismo, y falla si cambia alguna cifra publicada |
+| `make help` | la lista completa |
+
 ## Cómo está hecho
 
 JavaScript sin framework ni dependencias, sobre un `<canvas>`. Todo acaba en un solo HTML más nueve JSON de datos.
 
 ```
-site/src/        código de la web (index.html, style.css, map.js, util.js, app.js y ui/*.js)
-site/data/       los nueve JSON que lee la web (ya construidos y versionados)
-site/build.py    junta src/ en site/dist/index.html y copia los datos
-site/qa/         comprobación automática en varias pantallas
-work/scripts/    descarga y cálculo de los datos, una carpeta por tema
-work/out/        resultado intermedio de cada tema
-work/CONTRACT.md formato de los datos y parámetros del enlace
+site/src/         código de la web (index.html, style.css, map.js, util.js, app.js y ui/*.js)
+site/data/        los nueve JSON que lee la web (ya construidos y versionados)
+site/build.py     junta src/ en site/dist/index.html y copia los datos
+site/qa/          comprobación automática en varias pantallas
+work/run.py       el pipeline de datos: todos los pasos, en orden
+work/scripts/     descarga y cálculo de los datos, una carpeta por tema
+work/out/         resultado intermedio de cada tema (versionado)
+work/raw/         descargas en bruto (caché local, fuera de git salvo dos ficheros pequeños)
 ```
 
-## Construir y ver en local
-
-Solo hace falta Python 3:
-
-```bash
-python3 -I site/build.py --preview
-```
-
-```bash
-python3 -m http.server 8890 --directory site/dist
-```
-
-Y abrir <http://127.0.0.1:8890/preview.html>. `dist/index.html` es un fragmento sin `<html>` ni `<body>`, pensado para
-incrustarse; `preview.html` es la misma página con su esqueleto, solo para probar.
-
-## Comprobar
-
-`site/qa/check.mjs` abre la web en cuatro tamaños de pantalla, guarda capturas y falla si hay errores de consola.
-Necesita `playwright-core` y Chrome. Busca `playwright-core` en la carpeta que diga `PLAYWRIGHT_FROM` (la ruta de un
-`package.json` que lo tenga instalado al lado); sin esa variable usa una ruta local fija.
-
-```bash
-node site/qa/check.mjs --dist site/dist --port 8890 --out /tmp/taifas-qa --viewports desktop,laptop,mobile,landscape
-```
+Más detalle en [`site/README.md`](site/README.md) (parámetros del enlace, almacenamiento del navegador) y en
+[`work/README.md`](work/README.md) (formato de los datos y cómo rehacerlos).
 
 ## Rehacer los datos
 
-Los JSON de `site/data/` ya están en el repositorio; no hace falta rehacerlos para trabajar en la web. Las descargas
-en bruto (`work/raw/`, unos 2,4 GB) no se versionan. El orden completo, tema por tema, está en
-`work/CONTRACT.md` («Rebuilding the data»). En corto:
+No hace falta para trabajar en la web. `make data` crea un entorno en `.venv` con lo que pide `requirements.txt` y
+ejecuta `work/run.py`, que baja lo que falte y recalcula los siete temas (territorio, gente, economía, OpenStreetMap,
+clima, cultura y el paso que lo junta todo). Lo descargado queda en `work/raw/` y no se vuelve a pedir: para
+actualizar una fuente se borra su fichero ahí y se repite.
 
-```bash
-uv venv work/.venv && uv pip install --python work/.venv/bin/python -r work/requirements.txt
-```
+Dos descargas no las puede repetir cualquiera, así que su resultado (unos 50 KB) va en el repositorio: las respuestas
+de Open-Meteo, cuya cuota gratuita diaria no da para todos los puntos, y las normales de insolación de AEMET, que
+piden una clave personal. Solo se vuelven a pedir con `python work/run.py --refresh openmeteo` o `--refresh aemet`
+(la clave, en un archivo `.env`; hay un `.env.example`).
 
-```bash
-work/.venv/bin/python -I work/scripts/fetch_inputs.py
-```
-
-El segundo baja las 26 entradas que no tienen descargador propio (tablas del INE, SEPE, Eurostat, Natural Earth,
-E-OBS…) y lleva la URL de cada una; con `--check` las compara con lo que hay en disco sin tocar nada. Después va cada
-tema (`work/scripts/<tema>/`) y, al final, el paso que convierte `work/out/` en `site/data/`:
-
-```bash
-work/.venv/bin/python -I work/scripts/join/build_site_data.py
-```
-
-```bash
-work/.venv/bin/python -I work/scripts/join/patch_site_data.py site/data
-```
-
-Cada script guarda lo que descarga y no lo vuelve a pedir: para actualizar una fuente se borra su fichero en
-`work/raw/` y se repite el paso. La insolación de AEMET pide una clave propia en un archivo `.env`
-(`AEMET_API_KEY=…`), que no se versiona.
+Los años que hay que revisar cuando sale un dato nuevo (PIB, DIRCE, turismo, paro registrado) están en
+`work/scripts/vintage.py`; los textos de la web sacan el año del propio dato.
 
 ## Fuentes y licencias de los datos
 

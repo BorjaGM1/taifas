@@ -1,6 +1,6 @@
 """Caminos (ronda 3): carreteras y ferrocarril de Natural Earth 1:10m y AVE del GTFS de Renfe, encajados en la malla.
 
-    ROOT/work/.venv/bin/python -I ROOT/work/scripts/geo/ways.py [--preview PNG]
+    python work/scripts/geo/ways.py [--preview PNG]
 
 Downloads (cached, never executed): work/raw/geo/ne_roads/ne_10m_roads.zip, work/raw/geo/ne_railroads/ne_10m_railroads.zip
 (Natural Earth, public domain) and work/raw/geo/renfe_gtfs/google_transit.zip (Renfe, CC BY 4.0).

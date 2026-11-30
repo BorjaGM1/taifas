@@ -1,13 +1,13 @@
 """Censo anual de población (INE): estudios superiores y población de 16 a 64 años por municipio -> work/out/censo.json.
 
-    ROOT/work/.venv/bin/python -I ROOT/work/scripts/socio/censo.py
+    python work/scripts/socio/censo.py
 
 Downloads (cached, read as data) to work/raw/socio/censo2021/:
   tabs_463.json      the table list of INE operation 463 (Censo de Población)
   t<id>.csv          the 52 provincial tables «Población de 15 y más años por sexo y nivel de estudios (agrupado)»
                      (provincia, municipio y sección censal; years 2021 onwards)
   t68540_16a64.json  table 68540 through the INE API (Tempus): population 16-64, both sexes, every municipality, last year
-Output (work/out/<agent>.json format of work/CONTRACT.md): fields pop15, eduHigherN, eduHigher (muni and prov), pop1664
+Output (work/out/<topic>.json format of work/README.md): fields pop15, eduHigherN, eduHigher (muni and prov), pop1664
 (muni and prov). Nothing is spread from a province to its municipalities: a municipality without a published figure has
 no value.
 """

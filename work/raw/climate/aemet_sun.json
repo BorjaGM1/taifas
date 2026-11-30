@@ -1,0 +1,882 @@
+[
+{
+"id": "B228",
+"name": "PALMA, PUERTO",
+"prov": "BALEARES",
+"lon": 2.6253,
+"lat": 39.5542,
+"alt": 3.0,
+"hours": 2849,
+"years": 28.0
+},
+{
+"id": "B278",
+"name": "PALMA DE MALLORCA, AEROPUERTO",
+"prov": "BALEARES",
+"lon": 2.7367,
+"lat": 39.5608,
+"alt": 5.0,
+"hours": 2812,
+"years": 28.0
+},
+{
+"id": "B893",
+"name": "MENORCA, AEROPUERTO",
+"prov": "BALEARES",
+"lon": 4.2156,
+"lat": 39.8547,
+"alt": 91.0,
+"hours": 2666,
+"years": 27.0
+},
+{
+"id": "B954",
+"name": "IBIZA, AEROPUERTO",
+"prov": "ILLES BALEARS",
+"lon": 1.3844,
+"lat": 38.8764,
+"alt": 6.0,
+"hours": 2776,
+"years": 17.0
+},
+{
+"id": "C029O",
+"name": "LANZAROTE AEROPUERTO",
+"prov": "LAS PALMAS",
+"lon": -13.6003,
+"lat": 28.9519,
+"alt": 14.0,
+"hours": 2995,
+"years": 27.0
+},
+{
+"id": "C139E",
+"name": "LA PALMA AEROPUERTO",
+"prov": "SANTA CRUZ DE TENERIFE",
+"lon": -17.755,
+"lat": 28.6331,
+"alt": 33.0,
+"hours": 2192,
+"years": 26.0
+},
+{
+"id": "C249I",
+"name": "FUERTEVENTURA AEROPUERTO",
+"prov": "LAS PALMAS",
+"lon": -13.8631,
+"lat": 28.4447,
+"alt": 25.0,
+"hours": 2922,
+"years": 27.0
+},
+{
+"id": "C329B",
+"name": "LA GOMERA, AEROPUERTO",
+"prov": "STA. CRUZ DE TENERIFE",
+"lon": -17.2108,
+"lat": 28.0317,
+"alt": 219.0,
+"hours": 3214,
+"years": 17.0
+},
+{
+"id": "C429I",
+"name": "TENERIFE SUR AEROPUERTO",
+"prov": "SANTA CRUZ DE TENERIFE",
+"lon": -16.5611,
+"lat": 28.0469,
+"alt": 64.0,
+"hours": 2885,
+"years": 25.0
+},
+{
+"id": "C430E",
+"name": "IZAÑA",
+"prov": "SANTA CRUZ DE TENERIFE",
+"lon": -16.4997,
+"lat": 28.3083,
+"alt": 2369.0,
+"hours": 3652,
+"years": 16.0
+},
+{
+"id": "C447A",
+"name": "TENERIFE NORTE AEROPUERTO",
+"prov": "SANTA CRUZ DE TENERIFE",
+"lon": -16.3294,
+"lat": 28.4775,
+"alt": 632.0,
+"hours": 2374,
+"years": 27.0
+},
+{
+"id": "C449C",
+"name": "STA.CRUZ DE TENERIFE",
+"prov": "SANTA CRUZ DE TENERIFE",
+"lon": -16.2553,
+"lat": 28.4633,
+"alt": 36.0,
+"hours": 2995,
+"years": 28.0
+},
+{
+"id": "C649I",
+"name": "GRAN CANARIA AEROPUERTO",
+"prov": "LAS PALMAS",
+"lon": -15.3953,
+"lat": 27.9178,
+"alt": 24.0,
+"hours": 2849,
+"years": 24.0
+},
+{
+"id": "C658L",
+"name": "LAS PALMAS DE G.C. (TAFIRA CMT)",
+"prov": "LAS PALMAS",
+"lon": -15.4508,
+"lat": 28.075,
+"alt": 269.0,
+"hours": 2009,
+"years": 23.0
+},
+{
+"id": "C929I",
+"name": "HIERRO AEROPUERTO",
+"prov": "SANTA CRUZ DE TENERIFE",
+"lon": -17.8889,
+"lat": 27.8189,
+"alt": 32.0,
+"hours": 2520,
+"years": 26.0
+},
+{
+"id": "0016A",
+"name": "REUS AEROPUERTO",
+"prov": "TARRAGONA",
+"lon": 1.1636,
+"lat": 41.145,
+"alt": 71.0,
+"hours": 2666,
+"years": 26.0
+},
+{
+"id": "0016B",
+"name": "REUS (CENTRE LECTURA)",
+"prov": "TARRAGONA",
+"lon": 1.1089,
+"lat": 41.1542,
+"alt": 118.0,
+"hours": 2778,
+"years": 15.0
+},
+{
+"id": "0076",
+"name": "BARCELONA AEROPUERTO",
+"prov": "BARCELONA",
+"lon": 2.0606,
+"lat": 41.2917,
+"alt": 1.0,
+"hours": 2520,
+"years": 20.0
+},
+{
+"id": "0149D",
+"name": "MANRESA (LA CULLA)",
+"prov": "BARCELONA",
+"lon": 1.8403,
+"lat": 41.72,
+"alt": 291.0,
+"hours": 2630,
+"years": 21.0
+},
+{
+"id": "0158O",
+"name": "MONTSERRAT",
+"prov": "BARCELONA",
+"lon": 1.8392,
+"lat": 41.5944,
+"alt": 738.0,
+"hours": 2251,
+"years": 15.0
+},
+{
+"id": "0200E",
+"name": "BARCELONA, FABRA",
+"prov": "BARCELONA",
+"lon": 2.1242,
+"lat": 41.4183,
+"alt": 408.0,
+"hours": 2666,
+"years": 28.0
+},
+{
+"id": "0367",
+"name": "GIRONA AEROPUERTO",
+"prov": "GIRONA",
+"lon": 2.7631,
+"lat": 41.9114,
+"alt": 143.0,
+"hours": 2447,
+"years": 21.0
+},
+{
+"id": "1014",
+"name": "HONDARRIBIA, MALKARROA",
+"prov": "GIPUZKOA",
+"lon": -1.7922,
+"lat": 43.3569,
+"alt": 4.0,
+"hours": 1790,
+"years": 30.0
+},
+{
+"id": "1024E",
+"name": "DONOSTIA / SAN SEBASTIÁN, IGELDO",
+"prov": "GIPUZKOA",
+"lon": -2.0411,
+"lat": 43.3064,
+"alt": 250.0,
+"hours": 1863,
+"years": 30.0
+},
+{
+"id": "1082",
+"name": "BILBAO AEROPUERTO",
+"prov": "BIZKAIA",
+"lon": -2.9064,
+"lat": 43.2981,
+"alt": 42.0,
+"hours": 1607,
+"years": 26.0
+},
+{
+"id": "1109",
+"name": "SANTANDER AEROPUERTO",
+"prov": "CANTABRIA",
+"lon": -3.8256,
+"lat": 43.4239,
+"alt": 3.0,
+"hours": 1717,
+"years": 24.0
+},
+{
+"id": "1111",
+"name": "SANTANDER",
+"prov": "CANTABRIA",
+"lon": -3.8006,
+"lat": 43.4911,
+"alt": 52.0,
+"hours": 1936,
+"years": 23.0
+},
+{
+"id": "1212E",
+"name": "ASTURIAS AEROPUERTO",
+"prov": "ASTURIAS",
+"lon": -6.0442,
+"lat": 43.5669,
+"alt": 127.0,
+"hours": 1680,
+"years": 28.0
+},
+{
+"id": "1249I",
+"name": "OVIEDO",
+"prov": "ASTURIAS",
+"lon": -5.8742,
+"lat": 43.3533,
+"alt": 336.0,
+"hours": 1790,
+"years": 30.0
+},
+{
+"id": "1387",
+"name": "A CORUÑA",
+"prov": "A CORUÑA",
+"lon": -8.4214,
+"lat": 43.3658,
+"alt": 57.0,
+"hours": 2118,
+"years": 28.0
+},
+{
+"id": "1387E",
+"name": "A CORUÑA AEROPUERTO",
+"prov": "A CORUÑA",
+"lon": -8.3719,
+"lat": 43.3069,
+"alt": 98.0,
+"hours": 1972,
+"years": 20.0
+},
+{
+"id": "1428",
+"name": "SANTIAGO DE COMPOSTELA AEROPUERTO",
+"prov": "A CORUÑA",
+"lon": -8.4106,
+"lat": 42.8881,
+"alt": 370.0,
+"hours": 1936,
+"years": 25.0
+},
+{
+"id": "1477U",
+"name": "VILAGARCIA DE AROUSA",
+"prov": "PONTEVEDRA",
+"lon": -8.7697,
+"lat": 42.5822,
+"alt": 36.0,
+"hours": 2200,
+"years": 17.0
+},
+{
+"id": "1484C",
+"name": "PONTEVEDRA",
+"prov": "PONTEVEDRA",
+"lon": -8.6158,
+"lat": 42.4383,
+"alt": 113.0,
+"hours": 2265,
+"years": 29.0
+},
+{
+"id": "1495",
+"name": "VIGO AEROPUERTO",
+"prov": "PONTEVEDRA",
+"lon": -8.6239,
+"lat": 42.2386,
+"alt": 255.0,
+"hours": 2301,
+"years": 22.0
+},
+{
+"id": "1505",
+"name": "LUGO AEROPUERTO",
+"prov": "LUGO",
+"lon": -7.4575,
+"lat": 43.1111,
+"alt": 442.0,
+"hours": 1899,
+"years": 20.0
+},
+{
+"id": "1690A",
+"name": "OURENSE",
+"prov": "OURENSE",
+"lon": -7.8597,
+"lat": 42.3253,
+"alt": 146.0,
+"hours": 2118,
+"years": 26.0
+},
+{
+"id": "2030",
+"name": "SORIA",
+"prov": "SORIA",
+"lon": -2.4831,
+"lat": 41.775,
+"alt": 1081.0,
+"hours": 2666,
+"years": 25.0
+},
+{
+"id": "2331",
+"name": "BURGOS AEROPUERTO",
+"prov": "BURGOS",
+"lon": -3.6203,
+"lat": 42.3569,
+"alt": 891.0,
+"hours": 2301,
+"years": 30.0
+},
+{
+"id": "2422",
+"name": "VALLADOLID",
+"prov": "VALLADOLID",
+"lon": -4.7542,
+"lat": 41.6406,
+"alt": 734.0,
+"hours": 2703,
+"years": 30.0
+},
+{
+"id": "2444",
+"name": "ÁVILA",
+"prov": "AVILA",
+"lon": -4.6797,
+"lat": 40.6592,
+"alt": 1130.0,
+"hours": 2703,
+"years": 26.0
+},
+{
+"id": "2462",
+"name": "PUERTO DE NAVACERRADA",
+"prov": "MADRID",
+"lon": -4.0108,
+"lat": 40.7933,
+"alt": 1892.0,
+"hours": 2338,
+"years": 29.0
+},
+{
+"id": "2465",
+"name": "SEGOVIA",
+"prov": "SEGOVIA",
+"lon": -4.1264,
+"lat": 40.9453,
+"alt": 1008.0,
+"hours": 2666,
+"years": 27.0
+},
+{
+"id": "2539",
+"name": "VALLADOLID AEROPUERTO",
+"prov": "VALLADOLID",
+"lon": -4.8556,
+"lat": 41.7119,
+"alt": 846.0,
+"hours": 2703,
+"years": 26.0
+},
+{
+"id": "2614",
+"name": "ZAMORA",
+"prov": "ZAMORA",
+"lon": -5.7353,
+"lat": 41.5156,
+"alt": 656.0,
+"hours": 2557,
+"years": 25.0
+},
+{
+"id": "2661",
+"name": "LEÓN, VIRGEN DEL CAMINO",
+"prov": "LEON",
+"lon": -5.6511,
+"lat": 42.5883,
+"alt": 916.0,
+"hours": 2739,
+"years": 26.0
+},
+{
+"id": "2867",
+"name": "SALAMANCA AEROPUERTO",
+"prov": "SALAMANCA",
+"lon": -5.4983,
+"lat": 40.9594,
+"alt": 790.0,
+"hours": 2776,
+"years": 29.0
+},
+{
+"id": "3013",
+"name": "MOLINA DE ARAGÓN",
+"prov": "GUADALAJARA",
+"lon": -1.8789,
+"lat": 40.8417,
+"alt": 1062.0,
+"hours": 2484,
+"years": 23.0
+},
+{
+"id": "3129",
+"name": "MADRID AEROPUERTO",
+"prov": "MADRID",
+"lon": -3.5556,
+"lat": 40.4667,
+"alt": 609.0,
+"hours": 2849,
+"years": 29.0
+},
+{
+"id": "3175",
+"name": "TORREJÓN DE ARDOZ",
+"prov": "MADRID",
+"lon": -3.4436,
+"lat": 40.4886,
+"alt": 607.0,
+"hours": 2849,
+"years": 23.0
+},
+{
+"id": "3191E",
+"name": "COLMENAR VIEJO",
+"prov": "MADRID",
+"lon": -3.765,
+"lat": 40.6961,
+"alt": 1004.0,
+"hours": 2739,
+"years": 28.0
+},
+{
+"id": "3196",
+"name": "MADRID, CUATRO VIENTOS",
+"prov": "MADRID",
+"lon": -3.7861,
+"lat": 40.3756,
+"alt": 690.0,
+"hours": 2922,
+"years": 29.0
+},
+{
+"id": "3200",
+"name": "GETAFE",
+"prov": "MADRID",
+"lon": -3.7222,
+"lat": 40.2994,
+"alt": 620.0,
+"hours": 2922,
+"years": 29.0
+},
+{
+"id": "3260B",
+"name": "TOLEDO",
+"prov": "TOLEDO",
+"lon": -4.0453,
+"lat": 39.8847,
+"alt": 513.0,
+"hours": 2995,
+"years": 26.0
+},
+{
+"id": "3469A",
+"name": "CÁCERES",
+"prov": "CACERES",
+"lon": -6.3389,
+"lat": 39.4714,
+"alt": 394.0,
+"hours": 3032,
+"years": 30.0
+},
+{
+"id": "4121",
+"name": "CIUDAD REAL",
+"prov": "CIUDAD REAL",
+"lon": -3.9203,
+"lat": 38.9892,
+"alt": 626.0,
+"hours": 2812,
+"years": 26.0
+},
+{
+"id": "4452",
+"name": "BADAJOZ AEROPUERTO",
+"prov": "BADAJOZ",
+"lon": -6.8139,
+"lat": 38.8833,
+"alt": 186.0,
+"hours": 2959,
+"years": 29.0
+},
+{
+"id": "4642E",
+"name": "HUELVA, RONDA ESTE",
+"prov": "HUELVA",
+"lon": -6.9117,
+"lat": 37.2783,
+"alt": 18.0,
+"hours": 3141,
+"years": 18.0
+},
+{
+"id": "5402",
+"name": "CÓRDOBA AEROPUERTO",
+"prov": "CORDOBA",
+"lon": -4.8467,
+"lat": 37.8489,
+"alt": 90.0,
+"hours": 2959,
+"years": 26.0
+},
+{
+"id": "5514",
+"name": "GRANADA BASE AÉREA",
+"prov": "GRANADA",
+"lon": -3.6314,
+"lat": 37.1372,
+"alt": 687.0,
+"hours": 2959,
+"years": 30.0
+},
+{
+"id": "5530E",
+"name": "GRANADA AEROPUERTO",
+"prov": "GRANADA",
+"lon": -3.7897,
+"lat": 37.1903,
+"alt": 560.0,
+"hours": 2995,
+"years": 30.0
+},
+{
+"id": "5783",
+"name": "SEVILLA AEROPUERTO",
+"prov": "SEVILLA",
+"lon": -5.8792,
+"lat": 37.4167,
+"alt": 34.0,
+"hours": 3105,
+"years": 26.0
+},
+{
+"id": "5796",
+"name": "MORÓN DE LA FRONTERA",
+"prov": "SEVILLA",
+"lon": -5.6114,
+"lat": 37.1644,
+"alt": 87.0,
+"hours": 3032,
+"years": 28.0
+},
+{
+"id": "5910",
+"name": "ROTA, BASE NAVAL",
+"prov": "CADIZ",
+"lon": -6.3325,
+"lat": 36.6389,
+"alt": 21.0,
+"hours": 3105,
+"years": 27.0
+},
+{
+"id": "5960",
+"name": "JEREZ DE LA FRONTERA AEROPUERTO",
+"prov": "CADIZ",
+"lon": -6.0558,
+"lat": 36.7506,
+"alt": 27.0,
+"hours": 3068,
+"years": 30.0
+},
+{
+"id": "6000A",
+"name": "MELILLA",
+"prov": "MELILLA",
+"lon": -2.9564,
+"lat": 35.2764,
+"alt": 52.0,
+"hours": 2739,
+"years": 30.0
+},
+{
+"id": "6155A",
+"name": "MÁLAGA AEROPUERTO",
+"prov": "MALAGA",
+"lon": -4.4822,
+"lat": 36.6661,
+"alt": 7.0,
+"hours": 2959,
+"years": 28.0
+},
+{
+"id": "6325O",
+"name": "ALMERÍA AEROPUERTO",
+"prov": "ALMERIA",
+"lon": -2.3569,
+"lat": 36.8464,
+"alt": 21.0,
+"hours": 3068,
+"years": 28.0
+},
+{
+"id": "7031",
+"name": "SAN JAVIER AEROPUERTO",
+"prov": "MURCIA",
+"lon": -0.8033,
+"lat": 37.7889,
+"alt": 4.0,
+"hours": 2922,
+"years": 24.0
+},
+{
+"id": "7178I",
+"name": "MURCIA",
+"prov": "MURCIA",
+"lon": -1.1708,
+"lat": 38.0019,
+"alt": 62.0,
+"hours": 3068,
+"years": 30.0
+},
+{
+"id": "7228",
+"name": "ALCANTARILLA, BASE AÉREA",
+"prov": "MURCIA",
+"lon": -1.2286,
+"lat": 37.9578,
+"alt": 75.0,
+"hours": 2995,
+"years": 30.0
+},
+{
+"id": "8019",
+"name": "ALICANTE-ELCHE AEROPUERTO",
+"prov": "ALICANTE",
+"lon": -0.5708,
+"lat": 38.2828,
+"alt": 43.0,
+"hours": 2922,
+"years": 24.0
+},
+{
+"id": "8025",
+"name": "ALACANT/ALICANTE",
+"prov": "ALICANTE",
+"lon": -0.4942,
+"lat": 38.3725,
+"alt": 81.0,
+"hours": 3032,
+"years": 27.0
+},
+{
+"id": "8096",
+"name": "CUENCA",
+"prov": "CUENCA",
+"lon": -2.1319,
+"lat": 40.0672,
+"alt": 949.0,
+"hours": 2666,
+"years": 18.0
+},
+{
+"id": "8175",
+"name": "ALBACETE BASE AÉREA",
+"prov": "ALBACETE",
+"lon": -1.8564,
+"lat": 38.9542,
+"alt": 702.0,
+"hours": 2885,
+"years": 26.0
+},
+{
+"id": "8368U",
+"name": "TERUEL",
+"prov": "TERUEL",
+"lon": -1.1242,
+"lat": 40.3508,
+"alt": 902.0,
+"hours": 2703,
+"years": 18.0
+},
+{
+"id": "8414A",
+"name": "VALENCIA AEROPUERTO",
+"prov": "VALENCIA",
+"lon": -0.4747,
+"lat": 39.485,
+"alt": 56.0,
+"hours": 2885,
+"years": 26.0
+},
+{
+"id": "8416",
+"name": "VALÈNCIA",
+"prov": "VALENCIA",
+"lon": -0.3664,
+"lat": 39.4806,
+"alt": 13.0,
+"hours": 2739,
+"years": 27.0
+},
+{
+"id": "8500A",
+"name": "CASTELLÓ - ALMASSORA",
+"prov": "CASTELLON",
+"lon": -0.0719,
+"lat": 39.9572,
+"alt": 43.0,
+"hours": 2922,
+"years": 24.0
+},
+{
+"id": "9091O",
+"name": "FORONDA-TXOKIZA",
+"prov": "ARABA/ALAVA",
+"lon": -2.735,
+"lat": 42.8819,
+"alt": 513.0,
+"hours": 1972,
+"years": 30.0
+},
+{
+"id": "9170",
+"name": "LOGROÑO, AEROPUERTO",
+"prov": "LA RIOJA",
+"lon": -2.3311,
+"lat": 42.4522,
+"alt": 353.0,
+"hours": 2411,
+"years": 29.0
+},
+{
+"id": "9263D",
+"name": "PAMPLONA, AEROPUERTO",
+"prov": "NAVARRA",
+"lon": -1.65,
+"lat": 42.7769,
+"alt": 459.0,
+"hours": 2265,
+"years": 26.0
+},
+{
+"id": "9381I",
+"name": "CALAMOCHA",
+"prov": "TERUEL",
+"lon": -1.2933,
+"lat": 40.9261,
+"alt": 884.0,
+"hours": 2593,
+"years": 19.0
+},
+{
+"id": "9390",
+"name": "DAROCA",
+"prov": "ZARAGOZA",
+"lon": -1.41,
+"lat": 41.1144,
+"alt": 774.0,
+"hours": 2630,
+"years": 29.0
+},
+{
+"id": "9434",
+"name": "ZARAGOZA, AEROPUERTO",
+"prov": "ZARAGOZA",
+"lon": -1.0042,
+"lat": 41.6606,
+"alt": 249.0,
+"hours": 2849,
+"years": 29.0
+},
+{
+"id": "9771C",
+"name": "LLEIDA",
+"prov": "LLEIDA",
+"lon": 0.5981,
+"lat": 41.6261,
+"alt": 186.0,
+"hours": 2812,
+"years": 30.0
+},
+{
+"id": "9898",
+"name": "HUESCA, AEROPUERTO",
+"prov": "HUESCA",
+"lon": -0.3256,
+"lat": 42.0844,
+"alt": 546.0,
+"hours": 2849,
+"years": 21.0
+},
+{
+"id": "9981A",
+"name": "ESTACIÓN DE TORTOSA (ROQUETES)",
+"prov": "TARRAGONA",
+"lon": 0.4933,
+"lat": 40.8203,
+"alt": 50.0,
+"hours": 2776,
+"years": 30.0
+}
+]

@@ -12,6 +12,8 @@ Output : out/sun.json {"points": [[lon, lat, hours], ...], "method", "stations",
 """
 import json, os, sys
 import numpy as np
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import vintage
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RAW = os.path.join(ROOT, "raw", "climate"); OUT = os.path.join(ROOT, "out")
@@ -39,8 +41,8 @@ def main():
     sx = np.array([s["lon"] for s in st]); sy = np.array([s["lat"] for s in st]); sh = np.array([s["hours"] for s in st], float)
     print(len(st), "AEMET stations with sunshine normals")
 
-    # pattern source: --pattern om | power (default: om if fetched, else power if fetched, else the old sunGrid)
-    want = sys.argv[sys.argv.index("--pattern") + 1] if "--pattern" in sys.argv else None
+    # pattern source: --pattern om | power (default: vintage.SUN_PATTERN, the one the published data uses)
+    want = sys.argv[sys.argv.index("--pattern") + 1] if "--pattern" in sys.argv else vintage.SUN_PATTERN
     om_path, pw_path = os.path.join(RAW, "sun_om.json"), os.path.join(RAW, "sun_power.json")
     near_km = 45
     if want in (None, "om") and os.path.exists(om_path):

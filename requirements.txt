@@ -1,0 +1,9 @@
+# Python packages of the data pipeline (work/). The website itself needs none.
+# Versions are the ones the published data was built with (they need Python 3.12 or later); `make data` installs them
+# into .venv.
+numpy==2.5.5
+shapely==2.2.0
+pyproj==3.8.0
+requests==2.34.2
+pillow==13.0.0
+h5py==3.16.0
