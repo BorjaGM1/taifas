@@ -95,14 +95,14 @@ def fmt(v, nd=0):
     s = f"{abs(v):,.{nd}f}".replace(",", "X").replace(".", ",").replace("X", ".")
     if nd == 0 and abs(v) < 10000:  # RAE: no thousands separator for 4-digit numbers
         s = s.replace(".", "")
-    return ("-" if v < 0 else "") + s
+    return ("\u2212" if v < 0 else "") + s  # the minus sign, not a hyphen
 
 
 def fmtk(v, nd=0):
     """fmt with the thousands dot on 4-digit numbers too, as the site's U.fmt prints them (5.893, not 5893)"""
     v = round(float(v), nd)
     s = f"{abs(v):,.{nd}f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    return ("-" if v < 0 else "") + s
+    return ("\u2212" if v < 0 else "") + s  # the minus sign, not a hyphen
 
 
 def plural(n, one, many):
@@ -1455,7 +1455,7 @@ LENSES = [
      "source": f"INE, Censo anual de población {_EDU_Y}"},
     {"key": "vida", "label": "Esperanza de vida", "group": "serio", "field": "lifeExp", "scale": "seq", "palette": "greens", "unit": "años", "desc": f"Esperanza de vida al nacer por provincia ({Y_LIFE}).", "source": "INE, Indicadores Demográficos Básicos"},
     {"key": "lluvia", "label": "Precipitación anual", "group": "serio", "field": "precipYear", "scale": "seq", "palette": "blues_r", "unit": "mm/año", "desc": "Lluvia media anual 2015-2024, interpolada (4 celdas más próximas). La malla de 0,25° (unos 25 km) suaviza la lluvia de montaña: sierras muy lluviosas como Grazalema salen más secas de lo que son.", "source": "E-OBS v31.0e (ECA&D/C3S) · ERA5 vía Open-Meteo en islas"},
-    {"key": "terremotos", "label": "Terremotos", "group": "serio", "field": "quakes", "scale": "log", "palette": "inferno", "unit": "sismos M≥3", "desc": "Terremotos de magnitud ≥ 3 con epicentro en el hexágono desde 1980.", "source": "USGS ComCat + EMSC"},
+    {"key": "terremotos", "label": "Terremotos", "group": "serio", "field": "quakes", "scale": "log", "palette": "inferno", "unit": "sismos M\u00a0≥\u00a03", "desc": "Terremotos de magnitud ≥ 3 con epicentro en el hexágono desde 1980.", "source": "USGS ComCat + EMSC"},
     {"key": "incendios", "label": "Incendios forestales", "group": "serio", "field": "fireHa", "scale": "log", "palette": "heat", "unit": "ha quemadas", "desc": "Hectáreas quemadas 2016-2025 (incendios cartografiados por satélite, asignados por su centro). EFFIS solo cartografía incendios de cierto tamaño (unas 30 ha o más; algo menores en los últimos años): no es la estadística oficial completa.", "source": "EFFIS (Copernicus EMS)"},
     {"key": "siesta", "label": "Índice Siesta", "group": "meme", "field": "tmaxJul", "scale": "seq", "palette": "heat", "unit": "°C", "desc": "Máxima media de julio. Por encima de 35 °C la siesta deja de ser opcional.", "source": "E-OBS v31.0e · ERA5 (2015-2024)"},
     {"key": "chicharra", "label": "Días de chicharra", "group": "meme", "field": "hotDays", "scale": "seq", "palette": "reds", "unit": "días/año", "desc": "Días al año con máxima ≥ 35 °C... aproximadamente los días que canta la chicharra.", "source": "E-OBS v31.0e · ERA5 (2015-2024)"},
@@ -1722,7 +1722,7 @@ it.append(citem(f"La ciudad con más renta por persona es {CN(c)}: {fmt(v)} € 
 p, v = ptop("gvaPerWorker")[0]
 it.append(pitem(f"Productividad récord en {PN(p)}: {fmt(v)} € de VAB por ocupado (Eurostat 2023).", p, prov=p))
 ADV.append({"key": "economia", "name": "Ministra de Economía", "role": "Oro, PIB y paro", "avatar": "👩‍💼",
-            "quote": "Los números no mienten; los que los interpretan, a veces.", "items": it})
+            "quote": "Los números no mienten; los que los interpretan, a veces", "items": it})
 
 # El Cuñado: Spearman across provinces
 CF = {"barsPer10k": ("bares por habitante", "bares"), "churchesPer10k": ("iglesias por habitante", "iglesias"),
@@ -1768,7 +1768,7 @@ for _, r, n, a, b in pairs:
     if len(it) >= 6:
         break
 ADV.append({"key": "cunado", "name": "El Cuñado", "role": "Asesor de todo", "avatar": "🧔",
-            "quote": "Esto lo arreglaba yo en dos tardes, pero no me dejan.", "items": it})
+            "quote": "Esto lo arreglaba yo en dos tardes, pero no me dejan", "items": it})
 log("cuñado pairs:", [(a, b, round(r, 2)) for _, r, _, a, b in pairs[:8]])
 
 # La Abuela
@@ -1806,7 +1806,7 @@ it.append(item(f"El monumento más visitado con cifra oficial: {tv[2]}, {fmtM(tv
 gs = sum(GUIRI_P.get(p, 0) * PROVPOP.get(p, 0) for p in PCODES)
 it.append(item(f"En total, {fmtM(gs)} noches de no residentes en hoteles y apartamentos turísticos en {Y_TOUR}: {fmt(gs / SPAIN_POP, 1)} por habitante."))
 ADV.append({"key": "guiris", "name": "Guía de Guiris", "role": "Turismo y chanclas con calcetines", "avatar": "🧳",
-            "quote": "Sangría, paella y flamenco: el pack completo, señores.", "items": it})
+            "quote": "Sangría, paella y flamenco: el pack completo, señores", "items": it})
 
 # El Párroco
 it = []
@@ -1820,7 +1820,7 @@ it.append(citem(f"El municipio con más templos mapeados en OSM es {CN(c)}, con 
 h = int(np.argmax(cnt["churches"]))
 it.append(item(f"El hexágono más santo es el de {G['muniName'][h]}: {fmt(cnt['churches'][h])} templos en OSM en 87 km².", hex=h))
 ADV.append({"key": "parroco", "name": "El Párroco", "role": "Ministro de Fe", "avatar": "⛪",
-            "quote": "Donde hay un campanario, hay un pueblo. Y un bar enfrente.", "items": it})
+            "quote": "Donde hay un campanario, hay un pueblo. Y un bar enfrente", "items": it})
 
 # El Camarero
 it = []
@@ -1861,7 +1861,7 @@ it.append(citem(f"La ciudad con más sedes universitarias en OSM es {CN(c)}: {fm
 p, v = ptop("universitiesPer100k", filt=lambda p: (PROVPOP.get(p) or 0) > 100000)[0]
 it.append(pitem(f"Por habitante destaca {PN(p)}: {fmt(v, 1)} sedes universitarias en OSM por cada 100.000 habitantes.", p))
 ADV.append({"key": "ciencia", "name": "Asesora de Ciencia", "role": "Ministra de Ciencia e I+D", "avatar": "👩‍🔬",
-            "quote": "Más laboratorios y menos tertulias, por favor.", "items": it})
+            "quote": "Más laboratorios y menos tertulias, por favor", "items": it})
 
 # Capitán de Castillos
 it = []
@@ -1877,7 +1877,7 @@ c, v = sorted(mil_city.items(), key=lambda t: -t[1])[0]
 it.append(citem(f"{CN(c)} acumula {fmt(v)} instalaciones militares en OSM. Cuartel general del mapa.", c))
 it.append(item(f"Faros vigilando la costa: {fmt(len(OSMP['lighthouses']))} (OSM). Ningún pirata pasa sin ser visto."))
 ADV.append({"key": "castillos", "name": "Capitán de Castillos", "role": "Ministro de Defensa", "avatar": "🛡️",
-            "quote": "Castilla no se llamó así por casualidad.", "items": it})
+            "quote": "Castilla no se llamó así por casualidad", "items": it})
 
 # Alcaldesa de la España Vaciada
 it = []
@@ -1902,7 +1902,7 @@ it.append(citem(f"En {CN(c)} el {fmt(v, 1)} % de los vecinos tiene 65 años o m�
 lowH = (densH < 10)
 it.append(item(f"El {fmt(lowH.mean() * 100, 0)} % de los hexágonos tiene menos de 10 hab/km² (umbral de 'desierto demográfico' de la UE); ahí vive el {fmt(popH[lowH].sum() / popH.sum() * 100, 1)} % de la población."))
 ADV.append({"key": "vaciada", "name": "Alcaldesa de la España Vaciada", "role": "Ministra de Despoblación", "avatar": "🏘️",
-            "quote": "Aquí hay sitio de sobra. Y cobertura, a ratos.", "items": it})
+            "quote": "Aquí hay sitio de sobra. Y cobertura, a ratos", "items": it})
 for a in ADV:
     assert 4 <= len(a["items"]) <= 7, (a["key"], len(a["items"]))
 
@@ -1992,7 +1992,7 @@ PF.update({
     "roundabouts100": fdef("Rotondas por 100 km²", "rotondas/100 km²", "", "OSM"), "mercadona": MF["mercadona"],
     "mercadonaKm": fdef("Distancia media al Mercadona", "km", "Media de los hexágonos", "OSM"),
     "windTurbines": MF["windTurbines"], "beaches": MF["beaches"], "bic": MF["bic"], "fireHa": MF["fireHa"],
-    "quakes": fdef("Terremotos M≥3 desde 1980", "sismos", "Epicentro en hexágonos de la provincia", "USGS + EMSC"),
+    "quakes": fdef("Terremotos M ≥ 3 desde 1980", "sismos", "Epicentro en hexágonos de la provincia", "USGS + EMSC"),
     "elev": fdef("Altitud media", "m", "", "AWS Terrain Tiles"),
     "tmaxJul": MF["tmaxJul"], "tminJan": MF["tminJan"], "precipYear": MF["precipYear"], "hotDays": MF["hotDays"], "frostDays": MF["frostDays"], **({"sunHours": MF["sunHours"]} if SUN else {}),
 })

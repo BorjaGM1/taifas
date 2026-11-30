@@ -529,7 +529,7 @@
       : a > 0.2 ? ["Algo asoma, pero flojito. Y correlación no implica causalidad, cuñado.", "Una relación débil: ni para un titular. Correlación no implica causalidad."]
       : ["Aquí no hay nada que ver. Ni causalidad ni casi correlación, cuñado.", "Ni fu ni fa. Y recuerda: correlación no implica causalidad."];
     const q = quips[(Math.abs(Math.round(r.rho * 1000)) + st.x.length) % quips.length];
-    el.corr.innerHTML = `Spearman ρ(${U.esc(fx.label || st.x)}, ${U.esc(fy.label || st.y)}) = <b>${r.rho.toFixed(2).replace(".", ",")}</b> · ${strength}${a > 0.2 ? " " + sign : ""} · n = ${U.fmt(r.n)}${scope ? ", " + U.esc(scope) : ""}${note} · <em>${q}</em>`;
+    el.corr.innerHTML = `Spearman ρ(${U.esc(fx.label || st.x)}, ${U.esc(fy.label || st.y)}) = <b>${U.minus(r.rho.toFixed(2).replace(".", ","))}</b> · ${strength}${a > 0.2 ? " " + sign : ""} · n = ${U.fmt(r.n)}${scope ? ", " + U.esc(scope) : ""}${note} · <em>${q}</em>`;
   }
 
   // ---------------------------------------------------------------- scatter

@@ -166,7 +166,7 @@
       // fixed decimals keep a column in line (Melilla «7.033,6» under Madrid «886,7»); es-ES leaves 4 digits ungrouped
       else if (f.dp != null) s = nf[f.dp].format(x).replace(/^(-?\d)(\d{3})(?=,|$)/, "$1.$2");
       else s = U.fmt(x);
-      s = s.replace(/^-(0(?:,0+)?)$/, "$1");
+      s = U.minus(s).replace(/^\u2212(0(?:,0+)?)$/, "$1");
       if (f.sign && x > 0) s = "+" + s;
       const u = mode === "bare" || mode === "stamp" || !f.u || (mode === "row" && !SYMBOL.test(f.u)) ? "" : f.u;
       return u ? s + " " + u : s;
@@ -235,8 +235,8 @@
 
     // ---------------------------------------------------------------- what a phrase points at
     const norm = (s) => U.norm(s);
-    // a figure in a phrase: a number with Spanish separators and the unit after it («32.612 €», «-2,2 °C», «85 días»)
-    const FIG = /-?\d{1,3}(?:\.\d{3})*(?:,\d+)?(?:\s?(?:%|°C|M€|€|mm|km²|M\b))?(?:\s(?:días|bares|templos|castillos|instalaciones|habitantes|vecinos|playas|sedes|pernoctaciones|noches|visitantes))?/g;
+    // a figure in a phrase: a number with Spanish separators and the unit after it («32.612 €», «−2,2 °C», «85 días»)
+    const FIG = /[-\u2212]?\d{1,3}(?:\.\d{3})*(?:,\d+)?(?:\s?(?:%|°C|M€|€|mm|km²|M\b))?(?:\s(?:días|bares|templos|castillos|instalaciones|habitantes|vecinos|playas|sedes|pernoctaciones|noches|visitantes))?/g;
     /** the number nearest to where the phrase names its place (a bare year is never the figure); a rate keeps its «por …»
      * from the rest of the clause («52,6 bares en OSM por cada 10.000 habitantes» -> «52,6 bares por 10.000 habitantes») */
     function figureIn(text, name) {

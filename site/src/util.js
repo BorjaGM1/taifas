@@ -243,6 +243,9 @@ window.T = window.T || {};
   const nf0 = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 });
   const nf1 = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 });
   const nf2 = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 });
+  // a negative figure carries the minus sign (U+2212), not the keyboard hyphen: «−2,2 °C»
+  const minus = (s) => s.replace("-", "\u2212");
+  U.minus = minus;
   U.fmt = function (v, unit) {
     if (v === null || v === undefined || (typeof v === "number" && !isFinite(v))) return "—";
     if (typeof v !== "number") return String(v);
@@ -252,6 +255,7 @@ window.T = window.T || {};
     let s = a >= 100 ? nf0.format(v) : a >= 10 ? nf1.format(v) : nf2.format(v);
     // thousands separator for 4-digit numbers too (es-ES skips it by default)
     if (a >= 1000 && a < 10000) s = s.replace(/^(-?\d)(\d{3})/, "$1.$2");
+    s = minus(s);
     return unit ? s + " " + unit : s;
   };
   /** compact number for axis ticks; pass the tick step so that neighbouring ticks never collapse ("2 k", "2 k") */
@@ -263,11 +267,11 @@ window.T = window.T || {};
     if (step > 0) {
       const dec = Math.max(0, Math.ceil(-Math.log10(step / div) - 1e-9));
       if (div > 1 && dec > 2) return U.fmt(v); // the abbreviation would need too many decimals
-      return new Intl.NumberFormat("es-ES", { maximumFractionDigits: Math.min(6, dec) }).format(v / div) + suf;
+      return minus(new Intl.NumberFormat("es-ES", { maximumFractionDigits: Math.min(6, dec) }).format(v / div)) + suf;
     }
-    if (a >= 1e6) return nf1.format(v / 1e6) + " M";
-    if (a >= 1e4) return nf0.format(v / 1e3) + " k";
-    if (a >= 1e3) return nf1.format(v / 1e3) + " k";
+    if (a >= 1e6) return minus(nf1.format(v / 1e6)) + " M";
+    if (a >= 1e4) return minus(nf0.format(v / 1e3)) + " k";
+    if (a >= 1e3) return minus(nf1.format(v / 1e3)) + " k";
     return U.fmt(v);
   };
   U.fmtPop = function (v) { return v == null ? "—" : U.fmt(v) + " hab"; };
