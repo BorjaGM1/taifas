@@ -355,10 +355,12 @@ notes.append(f"fiestas: {len(fiestas_items)} Fiestas de Interés Turístico Inte
              + (f" Sin municipio resuelto (coord. de Wikipedia): {', '.join(fz_unres)}." if fz_unres else ""))
 
 # ---------------------------------------------------------------- 9. Meme spots (curated)
+# every place carries its Wikidata id: looking one up by name at build time (resolve.search) answered nothing on a clean
+# rebuild, and a search's first hit can change
 MEME = [  # name, ("muni", code-name, prov) | ("wd", qid), flavor, wonder id (frozen: never renumber, see work/out/ids.lock.json)
     ("Benidorm", ("muni", "Benidorm", "03"), "El skyline más vertical del Mediterráneo: rascacielos, sol y guiris en chanclas.", "w_meme_0"),
     ("Teruel", ("muni", "Teruel", "44"), "Sí, Teruel existe. Y tiene torres mudéjares Patrimonio Mundial, jamón con DOP y los Amantes.", "w_meme_1"),
-    ("Puerta del Sol · Kilómetro 0", ("wd", None, "Puerta del Sol"), "Kilómetro 0 de las carreteras radiales. Aquí empieza todo, incluidas las uvas de Nochevieja.", "w_meme_2"),
+    ("Puerta del Sol · Kilómetro 0", ("wd", "Q427163", None), "Kilómetro 0 de las carreteras radiales. Aquí empieza todo, incluidas las uvas de Nochevieja.", "w_meme_2"),
     ("Molinos de Consuegra", ("wd", "Q612222", None), "Gigantes, dijo Don Quijote. Molinos, dice el GPS.", "w_meme_3"),
     ("Isla de los Faisanes", ("wd", "Q373767", None), "Condominio hispano-francés: cambia de país cada seis meses. Custodia compartida nivel Estado.", "w_meme_4"),
     ("Llívia", ("muni", "Llívia", "17"), "Pueblo español completamente rodeado de Francia. Exclave nivel jefe final.", "w_meme_5"),

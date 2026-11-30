@@ -38,11 +38,23 @@ Things a rerun will not tell you:
   cache keeps what already arrived, so wait a few minutes and run again. Rows come in no fixed order: a fresh
   `unescoParts` list has the same items in another order.
 - **`culture/fetch_wd.py`** is the first exploration and is not a step: nothing reads what it writes.
+- **Overpass fails by layers.** `osm/fetch.py` stops the run when a layer does not arrive; the ones that did are
+  cached, so running `python work/run.py --from osm` again only asks for what is missing.
 - The join asks every `meta.sources` url (`--no-url-check` skips it) and stops if a published id of
   `out/ids.lock.json` disappears or moves. It prints `ERRORS: none` and exits with 0 when every check passes; any
   error exits with 1 (the files are already written: do not publish them as they are).
 
-VERIFIED_PLACEHOLDER
+Checked on 30-Nov-2026:
+
+- **Same downloads, new computation.** `make data-check` on the cached `work/raw`: about three minutes, and `git diff`
+  empty on `work/out` and `site/data` (the data were built with Python 3.13; this ran on 3.12).
+- **Clean clone, everything downloaded again.** `make build` and `make qa` pass. `make data` rebuilt geo, socio and
+  economy identical to git except the Renfe timetable (2,495 -> 2,500 AVE trips), and climate with four more
+  earthquakes. It needed two fixes that are now in the code: the OpenStreetMap step went on with three layers missing
+  (it now stops and says which), and `culture/build.py` looked one place up by name in Wikidata and got no answer (every
+  place now carries its id).
+- **OpenStreetMap is the slow part:** the public Overpass servers took 3 h 14 min for the 23 layers, most of them in
+  twelve pieces, and three layers did not arrive at the first try.
 
 ## Conventions
 

@@ -91,3 +91,7 @@ if __name__ == "__main__":
         if not fetch(l): failed.append(l)
         time.sleep(5)
     print("FAILED:", failed)
+    # a layer that did not arrive must stop the rebuild: osm/build.py would write the data without it (no wind
+    # turbines, no power plants) and nothing downstream would complain. What did arrive is cached: run it again.
+    if failed:
+        sys.exit("Overpass did not answer for: " + ", ".join(failed) + ". Run the step again; the layers that arrived are cached.")
