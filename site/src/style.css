@@ -376,9 +376,8 @@ body.explorer-open .city-view { bottom: calc(min(52vh, 560px) + 8px); }
   .adv-btn .an { font-size: var(--fs-1); max-width: 60px; }
 }
 @media (max-width: 960px) {
-  .turn { display: none; }
+  /* the turn button stays (without its label, gone at 1180): from 901 to 960 px there is no bottom bar to carry it */
   .btn-icon .lbl { display: none; }
-  #topbar { grid-template-columns: auto 1fr auto; }
   #inspector { width: 260px; }
   .adv-btn { width: 54px; }
   .adv-btn .an { max-width: 54px; }
