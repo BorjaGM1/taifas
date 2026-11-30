@@ -58,6 +58,7 @@ STEPS = [
     ("culture", "build", ["culture/build.py"], {}),
     ("join", "build", ["join/build_site_data.py"], {}),
     ("join", "thousands_dot", ["join/patch_site_data.py", "site/data"], {"cwd": "root"}),
+    ("join", "data_licenses", ["join/licenses_md.py"], {}),
 ]
 TOPICS = list(dict.fromkeys(s[0] for s in STEPS))
 REFRESH = sorted({s[3]["refresh"] for s in STEPS if "refresh" in s[3]})

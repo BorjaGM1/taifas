@@ -77,8 +77,37 @@ def build_html():
     return html
 
 
+HEAD_TAG = re.compile(r"\s*(<title>.*?</title>|<meta\b[^>]*>|<link\b[^>]*>|<style>.*?</style>)", re.S)
+
+
+def web_page(html, url=None, image=None):
+    """A complete page for ordinary hosting. The fragment starts with its <title>, <meta>, <link> and <style>:
+    they move to <head>, with the tags that link previews read; the rest is the <body>."""
+    head, pos = [], 0
+    while True:
+        m = HEAD_TAG.match(html, pos)
+        if not m:
+            break
+        head.append(m.group(1)); pos = m.end()
+    title = re.search(r"<title>(.*?)</title>", html, re.S).group(1)
+    desc = re.search(r'<meta name="description" content="([^"]*)"', html).group(1)
+    og = ['<meta property="og:type" content="website">', '<meta property="og:locale" content="es_ES">',
+          f'<meta property="og:title" content="{title}">', f'<meta property="og:description" content="{desc}">']
+    if url:
+        url = url.rstrip("/")
+        og += [f'<link rel="canonical" href="{url}/">', f'<meta property="og:url" content="{url}/">']
+        if image:
+            og += [f'<meta property="og:image" content="{url}/{image}">', '<meta property="og:image:width" content="1200">',
+                   '<meta property="og:image:height" content="630">', '<meta name="twitter:card" content="summary_large_image">']
+    return ('<!doctype html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n'
+            '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
+            + "\n".join(head[:2] + og + head[2:]) + "\n</head>\n<body>" + html[pos:] + "\n</body>\n</html>\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--web", metavar="DIR", help="also write DIR/index.html (a complete page), DIR/data/ and the preview image: a folder to upload to any static hosting")
+    ap.add_argument("--url", help="with --web: the public address (https://...), for the canonical link and the preview image of shared links")
     ap.add_argument("--data", help="explicit data folder")
     ap.add_argument("--preview", action="store_true", help="also write dist/preview.html (full HTML skeleton) for local testing")
     ap.add_argument("--out", help="output folder (default site/dist); lets parallel testers build separately")
@@ -103,6 +132,17 @@ def main():
     if os.path.isdir(out_data):
         shutil.rmtree(out_data)
     shutil.copytree(data_dir, out_data, ignore=shutil.ignore_patterns("*.md", ".*"))
+    if a.web:
+        web = os.path.abspath(a.web)
+        if os.path.isdir(web):
+            shutil.rmtree(web)
+        shutil.copytree(out_data, os.path.join(web, "data"))
+        og = os.path.join(HERE, "og.jpg")
+        if os.path.exists(og):
+            shutil.copy(og, os.path.join(web, "og.jpg"))
+        with open(os.path.join(web, "index.html"), "w", encoding="utf-8") as f:
+            f.write(web_page(html, a.url, "og.jpg" if os.path.exists(og) else None))
+        print(f"{os.path.relpath(web, os.path.dirname(HERE))}/: index.html + data/, ready to upload" + ("" if a.url else " (no --url: no preview image in shared links)"))
     files = sorted(os.listdir(out_data))
     total = sum(os.path.getsize(os.path.join(out_data, f)) for f in files)
     print(f"dist/index.html: {len(html) / 1024:.0f} KB")

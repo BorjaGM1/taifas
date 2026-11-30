@@ -10,7 +10,10 @@ qa/         check.mjs: opens the built site at several sizes and fails on consol
 ```
 
 From the repository root: `make build`, `make serve` (http://127.0.0.1:8890/preview.html) and `make qa`.
-`dist/preview.html` is the same page with its skeleton, for local use. `make qa` needs Node and Google Chrome; it
+`dist/preview.html` is the same page with its skeleton, for local use. `make web` (optionally `URL=https://…`) writes
+`dist/web/`: a complete `index.html` with the tags link previews read, `data/` and the preview image `og.jpg`; that
+folder is what a static host serves. The JSON compress to about a quarter: turn on gzip or brotli where the host does
+not do it by itself (Caddy: `encode zstd gzip`; nginx: `gzip on; gzip_types application/json;`). `make qa` needs Node and Google Chrome; it
 installs `playwright-core` on first use and leaves the screenshots in `.qa/`.
 
 ## Link parameters (`#hash`, read by `applyHash` in `site/src/app.js`)

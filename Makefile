@@ -3,13 +3,16 @@ PY      := .venv/bin/python
 PORT    ?= 8890
 
 .DEFAULT_GOAL := help
-.PHONY: help build serve qa data data-check data-list clean
+.PHONY: help build web serve qa data data-check data-list clean
 
 help:  ## this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
 
 build:  ## site/src + site/data -> site/dist (needs only python3)
 	python3 -I site/build.py --preview
+
+web:  ## a folder to upload to any static hosting: site/dist/web (make web URL=https://your.domain for link previews)
+	python3 -I site/build.py --web site/dist/web $(if $(URL),--url $(URL))
 
 serve: build  ## build and serve at http://127.0.0.1:$(PORT)/preview.html
 	python3 -m http.server $(PORT) --bind 127.0.0.1 --directory site/dist

@@ -7,6 +7,8 @@ OpenStreetMap, Wikidata…) y contado como un mapa de Civilization VI: lentes, r
 maravillas y asesores. Los números son de verdad y cada uno lleva su fuente. Inspirado en
 [usaciv](https://karpathy.ai/usaciv/), de Andrej Karpathy.
 
+![El mapa con la lente de bares por 10.000 habitantes](docs/screenshot.png)
+
 ## Qué hay en la web
 
 - **Mapa** con terreno, ciudades, carreteras, ferrocarril y AVE, y 38 **lentes** que recolorean las casillas con un dato.
@@ -30,6 +32,7 @@ y abrir <http://127.0.0.1:8890/preview.html>. Los datos ya vienen construidos en
 |---|---|
 | `make build` | junta `site/src/` en `site/dist/index.html` y copia los datos |
 | `make serve` | lo anterior y un servidor local |
+| `make web` | deja en `site/dist/web/` una carpeta lista para subir a cualquier alojamiento estático |
 | `make qa` | abre la web en cuatro tamaños de pantalla y falla si hay errores de consola (pide Node y Chrome) |
 | `make data` | rehace los datos desde las fuentes (pide Python 3.12 o superior; baja unos 2 GB la primera vez) |
 | `make data-check` | lo mismo, y falla si cambia alguna cifra publicada |
@@ -68,10 +71,13 @@ piden una clave personal. Solo se vuelven a pedir con `python work/run.py --refr
 Los años que hay que revisar cuando sale un dato nuevo (PIB, DIRCE, turismo, paro registrado) están en
 `work/scripts/vintage.py`; los textos de la web sacan el año del propio dato.
 
-## Fuentes y licencias de los datos
+## Licencias
 
-Las 38 fuentes, con año, licencia y para qué se usa cada una, están en el Almanaque de la web y en
-`site/data/meta.json` (`sources`). Cada dato conserva la licencia de su fuente. Dos que conviene tener presentes:
-OpenStreetMap es ODbL 1.0 y E-OBS solo admite uso no comercial con atribución.
+El código es [MIT](LICENSE). Los datos no: cada uno conserva la licencia de su fuente, y las 38 están listadas en
+[`DATA-LICENSES.md`](DATA-LICENSES.md) (también en el Almanaque de la web, con año y uso). Dos que conviene tener
+presentes: OpenStreetMap es ODbL 1.0 y E-OBS solo admite uso no comercial con atribución.
 
 Ninguna cifra es inventada: si una fuente falló, el dato se dejó fuera y se dice en las notas del Almanaque.
+
+TAIFAS es un proyecto independiente: no está afiliado a *Civilization* ni a sus propietarios, ni a ninguna de las
+instituciones cuyos datos usa.
