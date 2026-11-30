@@ -309,7 +309,7 @@
       const lo = b0 > 0 ? f((b0 - 0.5) / (B - 1)) : null, hi = b1 < B - 1 ? f((b1 + 0.5) / (B - 1)) : null;
       const u = l.unit && l.unit !== "año" ? " " + l.unit : "";
       const n = U.fmt(list.length) + (list.length === 1 ? " hexágono" : " hexágonos");
-      const span = lo && hi ? [`entre ${lo} y ${hi}${u}`, `${lo}–${hi}${u}`] : lo ? [`por encima de ${lo}${u}`, `≥ ${lo}${u}`] : hi ? [`por debajo de ${hi}${u}`, `≤ ${hi}${u}`] : ["con dato", "con dato"];
+      const span = lo && hi ? [`entre ${lo} y ${hi}${u}`, `${lo}–${hi}${u}`] : lo ? [`de ${lo}${u} o más`, `≥ ${lo}${u}`] : hi ? [`de ${hi}${u} o menos`, `≤ ${hi}${u}`] : ["con dato", "con dato"];
       hint.classList.add("readout");
       hint.title = hint.textContent = `${n} ${span[0]}`;
       // too long for the hint's lines: the compact form

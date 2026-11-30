@@ -1611,7 +1611,9 @@ button.yield-chip:disabled { cursor: default; }
 /* ===== ronda 3 · humor ===== */
 /* the small line over a toast («Secreto 3 de 11 · Kilómetro Cero»): ui/toast.js, third argument */
 .toast-k { display: block; margin: 0 0 3px; font: 700 var(--fs-3)/1.25 var(--sc); font-style: normal; letter-spacing: 0.08em; color: var(--gold); }
-.toast-n { font-family: var(--body); font-style: normal; }
+.toast-n { font-family: var(--body); font-style: normal; white-space: nowrap; } /* «37,7 °C» never breaks between figure and unit */
+/* the «Fijado» chip and the province after it are two things, not one word */
+.insp-sub .pin-chip { margin-right: 8px; }
 .toast-sep { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* the loading screen's rotating phrase (ui/eggs.js): out of the centred stack, so it never moves the hex or the title */

@@ -76,7 +76,8 @@
           return;
         }
         if (U.isMobile()) {
-          renderInspector(i); M.setSelected(i); A.openSheet("inspector");
+          // a tap on a wonder titles the sheet by the wonder's own municipality, as the desktop does (not by the hex's)
+          renderInspector(i, lab && lab.kind === "wonder" ? wonderTarget(wonderById.get(lab.id)) : undefined); M.setSelected(i); A.openSheet("inspector");
           // the second tap of a double tap must reach the same spot of the map (whose dblclick then closes the sheet):
           // for Chrome's double-tap window (300 ms) taps go through the sheet and the map holds still
           const ins = $("inspector");
