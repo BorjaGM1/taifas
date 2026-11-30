@@ -13,7 +13,9 @@ r4 = lambda x: round(x, 4)
 
 # ---------------------------------------------------------------- 1. muni coords
 munis_official = json.load(open(os.path.join(OUT, "munis.json")))["munis"]
-rows = sparql("munis", "")
+# The queries sit next to their use: wd.sparql() answers from work/raw/culture/wd_<name>.json when that cache exists and
+# only asks Wikidata when it does not (delete the file to refresh that layer).
+rows = sparql("munis", """SELECT ?m ?ine ?coord WHERE { ?m wdt:P772 ?ine . OPTIONAL { ?m wdt:P625 ?coord . } }""")
 muni = {}
 for x in rows:
     ine = x["ine"]["value"]
@@ -50,7 +52,8 @@ def add_name(n, code):
         name_idx[" ".join(norm(part))].add(code)
 for code, d in munis_official.items():
     add_name(d["name"], code)
-for x in sparql("muni_labels", ""):
+for x in sparql("muni_labels", """SELECT ?m ?ine ?l WHERE { ?m wdt:P772 ?ine . FILTER(STRLEN(?ine)=5)
+  ?m rdfs:label ?l . FILTER(LANG(?l)="es") }"""):
     ine = x["ine"]["value"]
     if ine in munis_official:
         add_name(x["l"]["value"], ine)
@@ -71,11 +74,16 @@ def muni_point(code):
     return r4(o["lon"]), r4(o["lat"])
 
 # ---------------------------------------------------------------- 3. BIC counts
-pairs = sparql("bic_pairs1", "") + sparql("bic_pairs2", "")
+# heritage designations counted as BIC: Q23712 and the three other national/regional ones that had most items in Spain
+BIC_Q = "VALUES ?h { wd:Q23712 wd:Q1019352 wd:Q66087628 wd:Q26932982 } ?b wdt:P1435 ?h ."
+# 1: the item sits in a municipality; 2: it sits one level below (a village, a district) of a municipality
+pairs = (sparql("bic_pairs1", "SELECT ?b ?ine WHERE { %s ?b wdt:P131 ?m . ?m wdt:P772 ?ine . }" % BIC_Q) +
+         sparql("bic_pairs2", "SELECT ?b ?ine WHERE { %s ?b wdt:P131 ?x . FILTER NOT EXISTS { ?x wdt:P772 [] } "
+                              "?x wdt:P131 ?m . ?m wdt:P772 ?ine . }" % BIC_Q))
 bic_items = collections.defaultdict(set)
 for x in pairs:
     bic_items[x["ine"]["value"]].add(x["b"]["value"])
-bic_total = int(sparql("bic_total", "")[0]["n"]["value"])
+bic_total = int(sparql("bic_total", "SELECT (COUNT(DISTINCT ?b) AS ?n) WHERE { %s ?b wdt:P17 wd:Q29 . }" % BIC_Q)[0]["n"]["value"])
 located = set().union(*bic_items.values())
 for ine, s in bic_items.items():
     muni.setdefault(ine, {})["bic"] = len(s)
@@ -115,7 +123,11 @@ PT_OVERRIDE = {"1313": ("Almadén", "13"),  # Almadén
                "1133": ("Montejo de la Sierra", "28")}  # Hayedo de Montejo
 YEAR_FIX = {"1618": 2021, "1258": 2007}
 qs = [m[0] for m in MAIN.values()]
-det = sparql("unesco_detail", "")
+det = sparql("unesco_detail", """SELECT ?s ?sLabel ?crit ?critLabel ?start ?coord WHERE { VALUES ?s { %s }
+  OPTIONAL { ?s wdt:P2614 ?crit . }
+  OPTIONAL { ?s p:P1435 ?st . ?st ps:P1435 wd:Q9259 . OPTIONAL { ?st pq:P580 ?start . } }
+  OPTIONAL { ?s wdt:P625 ?coord . }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "es,en". } }""" % " ".join("wd:" + q for q in sorted(set(qs))))
 info = collections.defaultdict(lambda: {"crit": set(), "start": set(), "coord": [], "label": None})
 for x in det:
     q = qid(x["s"]["value"]); d = info[q]; d["label"] = x["sLabel"]["value"]
@@ -126,7 +138,10 @@ for x in det:
 ROMAN = {"(i)": 1, "(ii)": 2, "(iii)": 3, "(iv)": 4, "(v)": 5, "(vi)": 6, "(vii)": 7, "(viii)": 8, "(ix)": 9, "(x)": 10}
 CRIT_FIX = {"417": {2, 3, 4, 9, 10}}
 # parts
-ids_rows = sparql("unesco_ids", "")
+ids_rows = sparql("unesco_ids", """SELECT ?s ?sLabel ?whs ?coord ?parent WHERE { ?s wdt:P757 ?whs . ?s wdt:P17 wd:Q29 .
+  OPTIONAL { ?s wdt:P625 ?coord . }
+  OPTIONAL { ?s wdt:P361 ?parent . }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "es,en". } }""")
 parts = {}
 for x in ids_rows:
     w = x["whs"]["value"]
@@ -171,7 +186,9 @@ OAPN = {  # Wikidata QID -> (short name, visitors 2025, wonder id). The id is fr
     "Q1324805": ("Sierra de Guadarrama", 2367200, "w_pn_1"), "Q1420336": ("Sierra de las Nieves", 81950, "w_pn_14"),
 }
 DECL = {"Q1420336": 2021}
-np_rows = sparql("natparks", "")
+np_rows = sparql("natparks", """SELECT ?p ?pLabel ?coord ?inc ?area WHERE { ?p wdt:P31/wdt:P279* wd:Q46169 . ?p wdt:P17 wd:Q29 .
+  OPTIONAL { ?p wdt:P625 ?coord . } OPTIONAL { ?p wdt:P571 ?inc . } OPTIONAL { ?p wdt:P2046 ?area . }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "es,en". } }""")
 np_items, seen = [], set()
 for x in np_rows:
     q = qid(x["p"]["value"])

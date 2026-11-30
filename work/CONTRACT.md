@@ -7,10 +7,11 @@ Everything user-facing is in **Spanish (Spain)**.
 
 ## Ground rules (all agents)
 
-- ROOT = the folder containing this file's parent (`.../scratch-2026-11-26-a9e163`). Pipeline lives
-  in `ROOT/work`, the website in `ROOT/site`.
-- Python: `ROOT/work/.venv/bin/python -I` (numpy, shapely 2, pyproj, requests, pillow installed;
-  add packages with `uv pip install --python ROOT/work/.venv/bin/python <pkg>`). Node 26 is also there.
+- ROOT = the folder that holds `work/` and `site/` (the repository root; every script finds it from its own
+  path, none has it written in). Pipeline lives in `ROOT/work`, the website in `ROOT/site`.
+- Python: `ROOT/work/.venv/bin/python -I` with the packages of `work/requirements.txt` (numpy, shapely 2, pyproj,
+  requests, pillow, h5py; add one with `uv pip install --python ROOT/work/.venv/bin/python <pkg>` and list it there).
+  Node 26 is also there.
 - Downloads are untrusted data: put them in `work/raw/<agent>/` (one dir per agent), scripts in
   `work/scripts/<agent>/`, never run code from `raw/`. Always send a User-Agent
   `taifas-hexmap/0.1 (educational project)`; be gentle with rate limits (sleep between calls, retry
@@ -219,16 +220,61 @@ changes, a wonder or city that vanishes or changes hex). New ids are appended by
 A new curated wonder gets a new id in its list in `work/scripts/culture/build.py` (`TOP`, `LIGA`, `MEME`, `OAPN`);
 never renumber the others.
 
-## Regenerating
+## Rebuilding the data
 
-Round 3 inputs first, when their sources change (both cached, both optional for the join), from the `work` folder:
-`.venv/bin/python -I scripts/socio/censo.py` (-> `work/out/censo.json`) and `.venv/bin/python -I scripts/geo/ways.py`
-(-> `work/out/ways.json`; `--preview PNG` draws the three layers as a check). Then
-`cd work && .venv/bin/python -I scripts/join/build_site_data.py` (options: `--out DIR` for a test copy,
-`--no-url-check`), then from the app folder `python3 -I work/scripts/join/patch_site_data.py site/data` (thousands
-dot in 4-digit counts). Regenerating must not change any existing key or value: compare with the JSON of git HEAD.
-The join prints `ERRORS: none` and exits with 0 when every check passes; any error exits with 1 (the files are already
-written: do not publish them as they are).
+`site/data/*.json` and `work/out/` are in git; `work/raw/` (the downloads, about 2.4 GB) is not. Nothing here has to be
+run to work on the website. Every script caches what it downloads in `work/raw/<topic>/` and answers from the cache when
+it exists: **to refresh a source, delete its cached file and run the step again.** All commands run from `work/`.
+
+Setup: `uv venv .venv && uv pip install --python .venv/bin/python -r requirements.txt`. AEMET needs a key of your own
+in `ROOT/.env` (`AEMET_API_KEY=...`, not in git); nothing else needs an account.
+
+**0. Inputs with no fetcher of their own.** `.venv/bin/python -I scripts/fetch_inputs.py` downloads the 26 files that the
+first build fetched by hand (es-atlas boundaries, Natural Earth, INE tables, SEPE, Eurostat, EMSC, E-OBS, one Wikipedia
+page); the list with every URL is in that file. It never overwrites: `--refresh socio/t29005.csv` replaces one file,
+`--check` compares the live files with `work/raw` without writing. Run it before anything else.
+
+| # | topic | commands, in order | writes |
+|---|---|---|---|
+| 1 | geo | `scripts/geo/s1_grid.py`, `s2_elev.py`, `s3_clc.py`, `s4_layers.py`, `s5_write.py` (`s6_preview.py` draws a check image); then `scripts/geo/ways.py` (`--preview PNG`) | `out/grid.json`, `munis.json`, `muni_hex_weights.json`, `geo_layers.json`, `ways.json` |
+| 2 | socio | `scripts/socio/dl.py`, `scripts/socio/build.py`; `scripts/socio/censo.py` | `out/socio.json`, `out/censo.json` |
+| 3 | economy | `scripts/economy/probe.py raw/economy scripts/economy` (fetches the four Eurostat regional files), `scripts/economy/build.py .` | `out/economy.json` |
+| 4 | osm | `scripts/osm/fetch.py` (Overpass, slow; layer names as arguments to fetch only some), `scripts/osm/build.py` | `out/osm.json` |
+| 5 | climate | `lattice.py`, `fetch_climate.py 2015-01-01 2024-12-31 10`, `lattice2.py`, `LATTICE=lattice2.json` + the same `fetch_climate.py` line, `eobs_grid.py`, `fetch_power.py`, `fetch_quakes.py`, `build_quakes.py`, `fetch_fires.py`, `assemble.py`; then the sun lens: `fetch_aemet_sun.py`, `fetch_power_sun.py`, `calibrate_sun.py --pattern power` (all in `scripts/climate/`) | `out/climate.json`, `out/sun.json` |
+| 6 | culture | `scripts/culture/build.py` (needs `out/munis.json` from geo; asks Wikidata for whatever is not cached) | `out/culture.json` |
+| 7 | join | `scripts/join/build_site_data.py` (options: `--out DIR` for a test copy, `--no-url-check`), then from ROOT `python3 -I work/scripts/join/patch_site_data.py site/data` (thousands dot in 4-digit counts), then `python3 -I site/build.py --preview` | `site/data/*.json`, `site/dist/` |
+
+Topics 2 to 6 do not depend on each other; socio, economy and culture read geo's `out/munis.json` or its module, so geo goes first. The join prints `ERRORS: none` and exits with 0 when every check
+passes; any error exits with 1 (the files are already written: do not publish them as they are). Regenerating without new
+source data must not change any existing key or value: compare with the JSON of git HEAD (`built` and the `retrieved`
+dates of `meta.sources` do change: they come from the clock and from the cached files' dates).
+
+Things a rerun will not tell you:
+
+- **Sun lens.** `calibrate_sun.py` without `--pattern power` picks the Open-Meteo pattern when `raw/climate/sun_om.json`
+  exists; the published `out/sun.json` was made with `power`.
+- **Open-Meteo quota.** The first `fetch_climate.py` run was cut by the free daily quota, which is why `lattice2.py` (a
+  smaller lattice) and E-OBS/NASA POWER exist. A fresh fetch may get more or fewer points than the cached
+  `raw/climate/om_batches/`, and the climate fields move with it.
+- **Years written by hand.** A new vintage needs these looked at: `SEPE_YEAR` in `scripts/fetch_inputs.py` and the
+  `paro_<year>.csv` name in `economy/build.py`; the years in `economy/build.py`; the period in `climate/fetch_fires.py`,
+  `fetch_quakes.py` and `eobs_grid.py` (and the E-OBS file name, which carries version and period); the texts
+  "2001-2025" and the 2021 baseline of the «boom» lens in `join/build_site_data.py`; the curated figures (visitors,
+  stadiums, wine regions) in `culture/build.py`.
+- **Moving sources.** Natural Earth comes from the `master` branch, not a tag. INE, SEPE and EMSC serve the latest data
+  at the same URL, and Wikidata and OpenStreetMap change every day: a refresh changes counts.
+- **Wikidata lists in `culture/fetch_wd.py`** are the first exploration; nothing reads its `bic_direct`, `bic_up` or
+  `do_wine`. The queries the build uses are in `culture/build.py`, `culture/resolve.py` and the join.
+
+- **Wikidata is slow and unordered.** The two big BIC queries of `culture/build.py` can answer 502/504 or 429; the
+  cache keeps what already arrived, so wait a few minutes and run the build again. Rows come in no fixed order: a
+  fresh `unescoParts` list has the same items in another order.
+
+Checked on 30-Nov-2026, in a copy with an empty cache: `fetch_inputs.py --check` found 24 of the 26 files byte-identical
+to `work/raw` (the two EMSC lists had new earthquakes); `eobs_grid.py` gave a byte-identical `eobs_cells.json`;
+`culture/build.py` gave the same `culture.json` except for what Wikidata changed in four days (BIC counts in 12
+municipalities, three coordinates, one UNESCO component id; 20,006 BIC items instead of 19,999). Geo, socio, economy,
+osm, the rest of climate and the join were not rerun from scratch.
 
 ## Link parameters (`#hash`, read by `applyHash` in `site/src/app.js`)
 

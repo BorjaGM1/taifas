@@ -11,7 +11,8 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-const require = createRequire("/Users/borja/projects/taifas/trailer/package.json");
+// playwright-core comes from wherever PLAYWRIGHT_FROM points (a package.json whose node_modules has it); default: the trailer project
+const require = createRequire(process.env.PLAYWRIGHT_FROM || "/Users/borja/projects/taifas/trailer/package.json");
 const { chromium } = require("playwright-core");
 
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };

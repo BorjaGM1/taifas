@@ -48,8 +48,8 @@ incrustarse; `preview.html` es la misma página con su esqueleto, solo para prob
 ## Comprobar
 
 `site/qa/check.mjs` abre la web en cuatro tamaños de pantalla, guarda capturas y falla si hay errores de consola.
-Necesita `playwright-core` y Chrome; hoy lo busca en una ruta local fija (línea `createRequire` del guion), que hay
-que cambiar en otra máquina.
+Necesita `playwright-core` y Chrome. Busca `playwright-core` en la carpeta que diga `PLAYWRIGHT_FROM` (la ruta de un
+`package.json` que lo tenga instalado al lado); sin esa variable usa una ruta local fija.
 
 ```bash
 node site/qa/check.mjs --dist site/dist --port 8890 --out /tmp/taifas-qa --viewports desktop,laptop,mobile,landscape
@@ -58,8 +58,20 @@ node site/qa/check.mjs --dist site/dist --port 8890 --out /tmp/taifas-qa --viewp
 ## Rehacer los datos
 
 Los JSON de `site/data/` ya están en el repositorio; no hace falta rehacerlos para trabajar en la web. Las descargas
-en bruto (`work/raw/`) no se versionan. El pipeline pide un entorno de Python con numpy, shapely, pyproj, requests y
-pillow en `work/.venv` (tampoco se versiona). El último paso, que convierte `work/out/` en `site/data/`, es:
+en bruto (`work/raw/`, unos 2,4 GB) no se versionan. El orden completo, tema por tema, está en
+`work/CONTRACT.md` («Rebuilding the data»). En corto:
+
+```bash
+uv venv work/.venv && uv pip install --python work/.venv/bin/python -r work/requirements.txt
+```
+
+```bash
+work/.venv/bin/python -I work/scripts/fetch_inputs.py
+```
+
+El segundo baja las 26 entradas que no tienen descargador propio (tablas del INE, SEPE, Eurostat, Natural Earth,
+E-OBS…) y lleva la URL de cada una; con `--check` las compara con lo que hay en disco sin tocar nada. Después va cada
+tema (`work/scripts/<tema>/`) y, al final, el paso que convierte `work/out/` en `site/data/`:
 
 ```bash
 work/.venv/bin/python -I work/scripts/join/build_site_data.py
@@ -69,8 +81,9 @@ work/.venv/bin/python -I work/scripts/join/build_site_data.py
 work/.venv/bin/python -I work/scripts/join/patch_site_data.py site/data
 ```
 
-Los pasos anteriores están en `work/scripts/<tema>/` y se describen en `work/CONTRACT.md`. La insolación de AEMET pide
-una clave propia en un archivo `.env` (`AEMET_API_KEY=…`), que no se versiona.
+Cada script guarda lo que descarga y no lo vuelve a pedir: para actualizar una fuente se borra su fichero en
+`work/raw/` y se repite el paso. La insolación de AEMET pide una clave propia en un archivo `.env`
+(`AEMET_API_KEY=…`), que no se versiona.
 
 ## Fuentes y licencias de los datos
 
