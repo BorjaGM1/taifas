@@ -243,6 +243,10 @@ Never rename or remove one; only add.
 | `e=` | `1` | Explorer open |
 | `v=` | `x,y,hexPx` | view centre and zoom. **`v=` is in the data's coordinates** (hexes.json metres, Canarias in its original box), whatever the screen does with the inset (in portrait phones the box moves under Andalucía and `v=` is translated back). Left out while the map has not been moved: whoever opens the link gets Spain fitted to their screen |
 | `al=` | section | open Almanaque section (`como`, `rendimientos`, `terreno`, `lentes`, `recursos`, `maravillas`, `fuentes`, `avisos`), written and read by the share lane through `A.almanacSection()` / `A.openAlmanac()` |
+| `vw=`, `vh=` | pixels | width and height of the sender's free map area when `v=` was written; the receiver scales `hexPx` so the same piece of map fits its own screen. Only travel with `v=` |
+| `m=` | INE 5-digit code | municipality pinned on the map without a sheet (`m=28028`), only when neither `c=` nor `p=` is open |
+| `k=` | layer keys, comma-separated | map layers switched **off** (`k=caminos,recursos`; keys of `M.layers()`: `recursos`, `maravillas`, `rios`, `fronteras`, `carteles`, `nombres`, `caminos`). Left out while every layer is on |
+| `ex=` | `<ds>,<x>,<y>,<logX><logY>,<sort>[,…]` | Explorer state (opens it, like `e=1`): dataset `munis` or `provs`, the two variables, two `0`/`1` flags for the log axes and the sort column (`-key` from the highest). Optional parts after those, in any order: size filter (`1000` or `20000`), rows left out (`x51-52`) and province filter (`p16`, municipalities only). Written by `T.explorer.state()`, read by `T.explorer.show()` |
 
 Unknown or broken values are ignored without error.
 

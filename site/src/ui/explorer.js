@@ -8,7 +8,9 @@
   let hooks = {};
   // omit: codes left out of the table, the plot and ρ (E.show: the Cuñado's 50 provinces); any change of axis or dataset ends it
   // minPop: the size filter (municipalities only): rows under it leave the table, the plot and ρ alike
-  const st = { ds: "munis", x: null, y: null, logX: false, logY: false, sortKey: null, sortDir: -1, q: "", hot: -1, omit: null, minPop: 0 };
+  // prov (R4): a province's two-figure code (E.show({prov}), a province sheet's «Ver los N municipios»): only its municipalities,
+  // in the table, the plot and ρ alike, shown as a label beside the name filter; the label's ×, closing or another dataset end it
+  const st = { ds: "munis", x: null, y: null, logX: false, logY: false, sortKey: null, sortDir: -1, q: "", hot: -1, omit: null, minPop: 0, prov: null };
   const SIZES = [[0, "Todos", "Todos los municipios"], [1000, "≥ 1.000", "Solo municipios de 1.000 habitantes o más"], [20000, "≥ 20.000", "Solo municipios de 20.000 habitantes o más (las ciudades)"]];
   let rows = []; // filtered + sorted row indices
   let inFilter = null; // Uint8Array for current filter
@@ -18,6 +20,7 @@
   let el = {};
   let plot = null; // {pts: Float32Array sx,sy per row, grid}
   let provNames = {};
+  let hint = "", hintCtx = null; // R4: the name filter's hint as index.html writes it, and a canvas to measure it (fitHint)
   let opened = false;
   let tapArmed = -1, lastPointer = "mouse"; // touch: the first tap on a point shows it, a second tap picks it
   const readRowH = () => { ROW_H = parseFloat(getComputedStyle(el.root).getPropertyValue("--ex-row-h")) || 26; };
@@ -51,6 +54,15 @@
       syncSize();
       applyFilter();
     });
+    // R4: the province filter's label, right after the name filter: «provincia de Cuenca ×». Its × or Esc inside it take it off
+    el.prov = document.createElement("span");
+    el.prov.className = "ex-prov"; el.prov.id = "exProv"; el.prov.hidden = true;
+    el.prov.innerHTML = '<span class="ex-prov-l"></span><button type="button" class="ex-prov-x">×</button>';
+    el.search.insertAdjacentElement("afterend", el.prov);
+    // from the keyboard the focus goes on to the name filter (a tap leaves it: no keyboard popping up on a phone)
+    const unProv = (key) => { if (!st.prov) return; st.prov = null; applyFilter(); if (key) el.search.focus(); };
+    el.prov.lastChild.addEventListener("click", (e) => unProv(e.detail === 0));
+    el.prov.addEventListener("keydown", (e) => { if (e.key === "Escape" && st.prov) { e.stopPropagation(); unProv(true); } });
     if (D.provs && D.provs.cols) D.provs.cols.code.forEach((c, i) => (provNames[c] = D.provs.cols.name[i]));
     Object.assign(provNames, hooks.provNames || {});
     const saved = U.lsGet("explorer", null);
@@ -64,7 +76,7 @@
     if (seg) { seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "Conjunto de datos"); }
     el.dsBtns.forEach((b) => {
       if (!D[b.dataset.ds]) { b.disabled = true; b.title = "Los datos aún no han llegado"; }
-      b.addEventListener("click", () => { if (D[b.dataset.ds]) { userDs = true; pending = null; st.ds = b.dataset.ds; st.sortKey = null; st.omit = null; setupDataset(); } });
+      b.addEventListener("click", () => { if (D[b.dataset.ds]) { userDs = true; pending = null; st.ds = b.dataset.ds; st.sortKey = null; st.omit = null; st.prov = null; setupDataset(); } });
     });
     const axisChanged = () => {
       // a sort on a column that is no longer shown would be invisible
@@ -79,6 +91,7 @@
     el.logX.addEventListener("change", () => { st.logX = el.logX.checked; save(); drawPlot(); });
     el.logY.addEventListener("change", () => { st.logY = el.logY.checked; save(); drawPlot(); });
     let qt = 0;
+    hint = el.search.placeholder; el.search.setAttribute("aria-label", "Filtrar por nombre"); // the hint may be shortened (fitHint)
     el.search.addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(() => { st.q = el.search.value; applyFilter(); }, 90); });
     el.scroll.addEventListener("scroll", renderRows, { passive: true });
     el.rows.addEventListener("mouseover", (e) => { const r = e.target.closest(".ex-row"); if (r) setHot(+r.dataset.i, "table"); });
@@ -112,10 +125,12 @@
   };
 
   E.open = function () { opened = true; el.root.hidden = false; readRowH(); renderHead(); markDefs(); requestAnimationFrame(() => { drawPlot(); renderRows(); }); };
-  E.close = function () { opened = false; el.root.hidden = true; el.tip.hidden = true; tapArmed = -1; setHot(-1); if (st.omit) { st.omit = null; applyFilter(); } };
+  E.close = function () { opened = false; el.root.hidden = true; el.tip.hidden = true; tapArmed = -1; setHot(-1); if (st.omit || st.prov) { st.omit = null; st.prov = null; applyFilter(); } };
   E.isOpen = () => opened;
   /** open the explorer on a dataset and two axes, the table sorted by y (the advisors: «Demuéstramelo», «Ver las 52»).
-   * o = {ds, x, y, omit}: omit lists codes left out of the table, the plot and ρ (Ceuta and Melilla for the Cuñado's 50) */
+   * o = {ds, x, y, omit, prov}: omit lists codes left out of the table, the plot and ρ (Ceuta and Melilla for the Cuñado's 50);
+   * prov (R4) keeps a province's municipalities only (ui/province.js, «Ver los N municipios», checks E.provFilter) */
+  E.provFilter = true;
   E.show = function (o) {
     // R3: also the link's string (ex=, E.state()): «<conjunto>,<x>,<y>,<logX><logY>,<orden>[,<tamaño>]»
     if (typeof o === "string") o = parseState(o);
@@ -133,6 +148,9 @@
     const codes = ds().cols.code ? new Set(ds().cols.code.map(String)) : null;
     const om = Array.isArray(o.omit) && codes ? o.omit.map(String).filter((c) => codes.has(c)) : [];
     st.omit = om.length ? new Set(om) : null;
+    // R4: o.prov, a province's code: municipalities only, and only one this dataset has (a link may carry any)
+    const pc = st.ds === "munis" && o.prov != null ? ds().cols.prov : null;
+    st.prov = pc && pc.some((p) => String(p) === String(o.prov)) ? String(o.prov) : null;
     // o.sort: «-unemp» from the highest, «name» from A; only a column on screen (Nombre, the second one, X or Y)
     const sk = typeof o.sort === "string" ? o.sort.replace(/^-/, "") : "";
     const cols = ["name", "prov", st.x, st.y];
@@ -147,13 +165,14 @@
   };
   /** R3: the explorer as the link carries it (ex=): «<conjunto>,<x>,<y>,<logX><logY>,<orden>», orden «-k» from the highest;
    * then, only while they are on, the size filter (1000 or 20000) and the rows left out («x51-52»: the Cuñado's 50
-   * provinces, so whoever opens the link sees the same n and ρ). E.show takes it back */
+   * provinces, so whoever opens the link sees the same n and ρ) and (R4) the province filter («p16»). E.show takes it back */
   E.state = function () {
     if (!ds() || !st.x || !st.y) return "";
     const k = st.sortKey || st.y, dir = st.sortKey ? st.sortDir : -1;
     const s = [st.ds, st.x, st.y, (st.logX ? "1" : "0") + (st.logY ? "1" : "0"), (dir < 0 ? "-" : "") + k];
     if (sizeMin()) s.push(st.minPop);
     if (st.omit) s.push("x" + [...st.omit].join("-"));
+    if (provOn()) s.push("p" + st.prov); // R4: the province filter, «p16», a new last part (earlier links open as before)
     return s.join(",");
   };
   function parseState(s) {
@@ -165,6 +184,7 @@
     p.slice(5).forEach((q) => {
       if (SIZES.some(([v]) => v && v === +q)) o.minPop = +q;
       else if (/^x\d{1,5}(-\d{1,5}){0,59}$/.test(q)) o.omit = q.slice(1).split("-");
+      else if (/^p\d{2}$/.test(q)) o.prov = q.slice(1);
     });
     return o;
   }
@@ -275,7 +295,24 @@
     el.size.hidden = !(st.ds === "munis" && ds() && ds().cols.pop);
     el.size.querySelectorAll("button").forEach((b) => { const on = +b.dataset.min === st.minPop; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
   }
-  function sizeWords() { return st.minPop >= 20000 ? "solo ciudades (20.000 hab o más)" : "solo municipios de 1.000 hab o más"; }
+  // R4: no brackets of its own, it goes inside others: «(provincia de Cuenca, solo ciudades de 20.000 hab o más)»
+  function sizeWords() { return st.minPop >= 20000 ? "solo ciudades de 20.000 hab o más" : "solo municipios de 1.000 hab o más"; }
+  /** R4: the province filter in force (municipalities only); «provincia de Cuenca» (Ceuta and Melilla: «ciudad de…») */
+  function provOn() { return !!st.prov && st.ds === "munis" && !!ds() && Array.isArray(ds().cols.prov); }
+  const provCity = () => st.prov === "51" || st.prov === "52";
+  function provWords() { return (provCity() ? "ciudad de " : "provincia de ") + (provNames[st.prov] || st.prov); }
+  /** whom the rows are, for the ρ line and the empty table: «provincia de Cuenca, solo municipios de 1.000 hab o más» */
+  function scopeWords() { return [provOn() ? provWords() : "", sizeMin() ? sizeWords() : ""].filter(Boolean).join(", "); }
+  function syncProv() {
+    if (!el.prov) return;
+    const on = provOn();
+    el.prov.hidden = !on;
+    el.root.classList.toggle("ex-prov-on", on); // CSS (r4-explorador.css): the rest of the head makes room for the label
+    if (!on) return;
+    el.prov.firstChild.textContent = el.prov.firstChild.title = provWords(); // the title: whole if a long name is cut
+    el.prov.lastChild.setAttribute("aria-label", "Quitar el filtro: " + provWords());
+    el.prov.lastChild.title = "Quitar el filtro: volver a los " + U.fmt(ds().cols.name.length) + " municipios";
+  }
   // what is counted, for OpenStreetMap counts that arrive with no desc (work/scripts/osm/fetch.py: amenity=bar|pub|biergarten;
   // place_of_worship + religion=christian). The data's own desc wins as soon as it has one
   const OWN_DESC = {
@@ -319,12 +356,14 @@
     const nrows = names.length;
     const q = U.norm(st.q), om = st.omit && d.cols.code ? st.omit : null;
     const mp = sizeMin(), pc = mp ? d.cols.pop : null;
+    const pv = provOn() ? st.prov : null, pvc = pv ? d.cols.prov : null; // R4: other provinces leave as the size filter's rows do
+    syncProv();
     inFilter = new Uint8Array(nrows);
-    skip = mp ? new Uint8Array(nrows) : null;
+    skip = mp || pv ? new Uint8Array(nrows) : null;
     nBase = nrows;
     rows = [];
     for (let i = 0; i < nrows; i++) {
-      if (mp && !(pc[i] >= mp)) { skip[i] = 1; nBase--; continue; }
+      if ((mp && !(pc[i] >= mp)) || (pv && String(pvc[i]) !== pv)) { skip[i] = 1; nBase--; continue; }
       if (om && om.has(String(d.cols.code[i]))) continue;
       if (!q || U.norm(names[i]).includes(q) || (d.cols.code && String(d.cols.code[i]).startsWith(q))) { inFilter[i] = 1; rows.push(i); }
     }
@@ -384,7 +423,9 @@
       if (again) again.focus();
     }));
     const touch = window.matchMedia && window.matchMedia("(hover: none)").matches;
-    el.count.textContent = `${U.fmt(rows.length)} filas` + (sizeMin() ? ` · ${sizeWords()}` : "") + (st.q ? ` (filtrado: «${st.q}»)` : "") + (st.omit ? ` (${omitWords()})` : "") + (touch ? " · toca para volar" : " · pasa el ratón para ver en el mapa, clic para volar");
+    // R4: «238 municipios de Cuenca» with the province filter
+    const nr = U.fmt(rows.length), what = provOn() ? `${nr} ${rows.length === 1 ? "municipio" : "municipios"} de ${provNames[st.prov] || st.prov}` : `${nr} filas`;
+    el.count.textContent = what + (sizeMin() ? ` · ${sizeWords()}` : "") + (st.q ? ` (filtrado: «${st.q}»)` : "") + (st.omit ? ` (${omitWords()})` : "") + (touch ? " · toca para volar" : " · pasa el ratón para ver en el mapa, clic para volar");
     fitHead();
   }
   /** R3: an X or Y head too long for its three lines (CSS line-clamp) first drops the words it shares with the other one
@@ -392,12 +433,13 @@
    * puts line-clamp's own ellipsis past the edge of right-aligned text, out of sight). The title keeps the whole label */
   function fitHead() {
     if (!opened) return;
+    fitHint();
     const hs = el.thead.querySelectorAll("div.num .ex-hl");
     if (hs.length !== 2) return;
     const ws = [...hs].map((h) => h.closest("[title]").title.split(" "));
     let n = 0;
     while (n < ws[0].length - 1 && n < ws[1].length - 1 && ws[0][n] === ws[1][n]) n++;
-    hs.forEach((h, j) => {
+    const fitOne = (h, j) => {
       const t = h.firstChild, r = document.createRange(); // the label's text; the arrow, if any, follows it
       const wide = () => { r.selectNodeContents(t); return [...r.getClientRects()].some((q) => q.width > h.clientWidth + 0.5); };
       const fits = () => h.scrollHeight <= h.clientHeight + 1 && !wide();
@@ -405,12 +447,29 @@
       // break blind, and words that fit on the next line are left whole. One that still sticks out is cut away below
       const set = (s) => { t.nodeValue = s; h.classList.remove("hy"); if (wide()) h.classList.add("hy"); };
       set(ws[j].join(" "));
-      if (!h.clientHeight || fits()) return;
+      if (!h.clientHeight || fits()) return true;
       // a leading «…» is glued to its word (U+2060) so it never sits alone on a line (a trailing one never breaks off)
       const w = ws[j].slice(n), pre = n ? "…\u2060" : "";
       set(pre + w.join(" "));
       while (!fits() && w.length > 1) { w.pop(); set(pre + w.join(" ").replace(/[\s,;:(]+$/, "") + "…"); }
-    });
+      return fits();
+    };
+    // R4: phones clamp the heads to two lines (r4-explorador.css). When one does not fit even cut to its first word
+    // («Pernocta-/ciones… ▼» in a 54 px column), both get back the three lines they had before (.l3)
+    hs.forEach((h) => h.classList.remove("l3"));
+    const ok = [...hs].map(fitOne).every(Boolean);
+    if (!ok && parseInt(getComputedStyle(hs[0]).getPropertyValue("-webkit-line-clamp"), 10) < 3) { hs.forEach((h) => h.classList.add("l3")); hs.forEach(fitOne); }
+  }
+
+  /** R4: the name filter's hint whole where it fits, «Nombre…» where the field is narrow (320 px wide, a phone on its side,
+   * beside the province label): never «Filtrar po». Measured in the field's own room and the hint's own letters */
+  function fitHint() {
+    const s = el.search, cs = getComputedStyle(s), ph = getComputedStyle(s, "::placeholder");
+    const room = s.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
+    if (!hint || room <= 0) return;
+    hintCtx = hintCtx || document.createElement("canvas").getContext("2d");
+    hintCtx.font = `${ph.fontStyle} ${ph.fontWeight} ${ph.fontSize} ${ph.fontFamily}`;
+    s.placeholder = hintCtx.measureText(hint).width <= room ? hint : "Nombre…";
   }
 
   let provCache = null, provCacheDs = null;
@@ -425,7 +484,7 @@
     const fx = d.fields[st.x] || {}, fy = d.fields[st.y] || {};
     const cx = d.cols[st.x] || [], cy = d.cols[st.y] || [];
     if (!rows.length) {
-      el.rows.innerHTML = `<div class="ex-empty">${st.ds === "provs" ? "Ninguna provincia coincide" : "Ningún municipio coincide"} con «${U.esc(st.q)}»${sizeMin() ? ` (${U.esc(sizeWords())})` : ""}</div>`;
+      el.rows.innerHTML = `<div class="ex-empty">${st.ds === "provs" ? "Ninguna provincia coincide" : "Ningún municipio coincide"} con «${U.esc(st.q)}»${scopeWords() ? ` (${U.esc(scopeWords())})` : ""}</div>`;
       return;
     }
     // rows are re-created on scroll: keep the keyboard focus on the same row
@@ -454,12 +513,13 @@
     const fx = d.fields[st.x] || {}, fy = d.fields[st.y] || {};
     const notes = [];
     // R3: whom ρ counts. The size filter takes rows out of it; the name filter only picks rows in the table
-    if (st.q) notes.push(`ρ de todos, no solo de «${U.esc(st.q)}»`);
+    if (st.q) notes.push(`ρ de ${provOn() ? (provCity() ? "toda la ciudad" : "toda la provincia") : "todos"}, no solo de «${U.esc(st.q)}»`);
     if (plotInfo.hidden) notes.push(`${U.fmt(plotInfo.hidden)} ocultos (≤ 0) en escala log`);
     if (plotInfo.outside) notes.push(`${U.fmt(plotInfo.outside)} fuera de escala (▸ en el borde)`);
     if (st.omit) notes.push(U.esc(omitWords()));
     const note = notes.length ? ` <span class="ex-note">· ${notes.join(" · ")}</span>` : "";
-    if (r.rho === null) { el.corr.innerHTML = "Sin datos suficientes para correlacionar." + note; return; }
+    const scope = scopeWords(); // R4: the province filter, as the size filter, says whom ρ counts
+    if (r.rho === null) { el.corr.innerHTML = "Sin datos suficientes para correlacionar" + (scope ? ` (${U.esc(scope)})` : "") + "." + note; return; }
     const a = Math.abs(r.rho);
     const strength = a > 0.7 ? "fuerte" : a > 0.4 ? "moderada" : a > 0.2 ? "débil" : "prácticamente nula";
     const sign = r.rho > 0 ? "positiva" : "negativa";
@@ -469,7 +529,7 @@
       : a > 0.2 ? ["Algo asoma, pero flojito. Y correlación no implica causalidad, cuñado.", "Una relación débil: ni para un titular. Correlación no implica causalidad."]
       : ["Aquí no hay nada que ver. Ni causalidad ni casi correlación, cuñado.", "Ni fu ni fa. Y recuerda: correlación no implica causalidad."];
     const q = quips[(Math.abs(Math.round(r.rho * 1000)) + st.x.length) % quips.length];
-    el.corr.innerHTML = `Spearman ρ(${U.esc(fx.label || st.x)}, ${U.esc(fy.label || st.y)}) = <b>${r.rho.toFixed(2).replace(".", ",")}</b> · ${strength}${a > 0.2 ? " " + sign : ""} · n = ${U.fmt(r.n)}${sizeMin() ? ", " + U.esc(sizeWords()) : ""}${note} · <em>${q}</em>`;
+    el.corr.innerHTML = `Spearman ρ(${U.esc(fx.label || st.x)}, ${U.esc(fy.label || st.y)}) = <b>${r.rho.toFixed(2).replace(".", ",")}</b> · ${strength}${a > 0.2 ? " " + sign : ""} · n = ${U.fmt(r.n)}${scope ? ", " + U.esc(scope) : ""}${note} · <em>${q}</em>`;
   }
 
   // ---------------------------------------------------------------- scatter
@@ -479,7 +539,9 @@
     v.sort((a, b) => a - b);
     if (!v.length) return [0, 1];
     let lo = U.quantile(v, 0.002), hi = U.quantile(v, 0.998);
-    if (!(hi > lo)) { lo = v[0] - 0.5; hi = v[v.length - 1] + 0.5; }
+    // R4: one value (Ceuta alone, or a provincial figure repeated in each of a province's municipalities) gets a tenth of it
+    // each side, not ±0,5: on 15.520 € that drew six ticks all reading «15.520» (a log axis keeps its half decade; zero, ±0,5)
+    if (!(hi > lo)) { const p = log ? 0.5 : Math.abs(v[v.length - 1]) * 0.1 || 0.5; lo = v[0] - p; hi = v[v.length - 1] + p; }
     const pad = (hi - lo) * 0.04;
     return [lo - pad, hi + pad];
   }

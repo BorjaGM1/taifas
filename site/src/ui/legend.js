@@ -80,7 +80,8 @@
       h3.style.fontSize = "";
       if (!h3.clientWidth) return;
       const cs = getComputedStyle(h3), twoLines = parseFloat(cs.lineHeight) * 1.5;
-      for (let fs = parseFloat(cs.fontSize); h3.offsetHeight > twoLines && fs > 13; ) { fs -= 0.5; h3.style.fontSize = fs + "px"; }
+      // down the type scale a step at a time (17 → 15 → 13 px), never to a size off it
+      for (const [fs, step] of [[15, "var(--fs-4)"], [13, "var(--fs-3)"]]) if (h3.offsetHeight > twoLines && fs < parseFloat(cs.fontSize)) h3.style.fontSize = step;
     }
     // refit when the legend gets its width (it may be rendered hidden) and when the web fonts arrive
     const tickRO = window.ResizeObserver ? new ResizeObserver((es) => { fitTitle(); fitNote(); es.forEach((e) => fitTicks(e.target)); }) : null;

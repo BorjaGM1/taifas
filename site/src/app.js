@@ -68,7 +68,7 @@
     } catch (e) {
       webFonts(); // the notice in its own letters
       // the hexagon stops turning and the visitor gets a way to try again (the boot is redone from the data on)
-      $("loading").innerHTML = `<div class="loading-hex loading-stop"></div><div>El reino no ha cargado</div><div class="muted" style="font-family:var(--body);font-size:15px;max-width:420px;text-align:center">${U.esc(e.message)}</div>` +
+      $("loading").innerHTML = `<div class="loading-hex loading-stop"></div><div>El reino no ha cargado</div><div class="muted" style="font-family:var(--body);font-size:var(--fs-4);max-width:420px;text-align:center">${U.esc(e.message)}</div>` +
         `<button type="button" class="btn btn-gold loading-retry" id="loadRetry">Reintentar</button>`;
       $("loadRetry").addEventListener("click", () => {
         $("loading").innerHTML = `<div class="loading-hex"></div><div>Cargando el reino…</div>`;
