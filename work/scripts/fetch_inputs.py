@@ -60,12 +60,21 @@ FILES = [
     ("culture/eswiki_fiti.txt",
      "https://es.wikipedia.org/w/api.php?action=parse&page=Fiesta_de_Inter%C3%A9s_Tur%C3%ADstico_Internacional&prop=wikitext&format=json&redirects=1",
      "culture/parse_fiestas.py (wikitext of the page)"),
+    # the two documents the hand-made lists of culture/build.py were copied from: nothing parses them, the join dates the
+    # source by them (meta.sources `retrieved`)
+    ("culture/eswiki_vinos.txt",
+     "https://es.wikipedia.org/w/api.php?action=parse&page=Anexo:Vinos_de_Espa%C3%B1a&prop=wikitext&format=json&redirects=1",
+     "join (date of the wine list's source)"),
+    ("culture/oapn_visitantes_2025.pdf",
+     "https://www.miteco.gob.es/content/dam/miteco/es/parques-nacionales-oapn/red-parques-nacionales/desarrollo-socioeconomico/informes/"
+     "Visitantes%20a%20los%20Parques%20Nacionales%20Espa%C3%B1oles.%20A%C3%B1o%202025.pdf",
+     "join (date of the national parks' visitors source)"),
 ]
 
 
 def unwrap(rel, body):
     """What is stored is not always the response as it comes."""
-    if rel == "culture/eswiki_fiti.txt":
+    if rel in ("culture/eswiki_fiti.txt", "culture/eswiki_vinos.txt"):
         return json.loads(body)["parse"]["wikitext"]["*"].encode("utf-8")
     return body
 

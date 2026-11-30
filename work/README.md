@@ -18,7 +18,7 @@ topic or continue from one. Without `make`: install `requirements.txt` in any Py
 
 - **Cache.** Every step keeps what it downloads in `work/raw/<topic>/` (about 2.4 GB, not in git) and answers from
   there when the file exists. To refresh a source, delete its cached file and run again;
-  `python work/scripts/fetch_inputs.py --check` compares 23 fixed-URL inputs with their live versions without writing.
+  `python work/scripts/fetch_inputs.py --check` compares 25 fixed-URL inputs with their live versions without writing.
 - **Two downloads are in git** because not everyone can repeat them: the Open-Meteo answers
   (`raw/climate/om_batches/`, `lattice2.json`; the free archive has a daily quota that the full lattice does not fit
   in, so the published data uses the 90 points that arrived) and the AEMET sunshine normals
@@ -48,11 +48,14 @@ Checked on 30-Nov-2026:
 
 - **Same downloads, new computation.** `make data-check` on the cached `work/raw`: about three minutes, and `git diff`
   empty on `work/out` and `site/data` (the data were built with Python 3.13; this ran on 3.12).
-- **Clean clone, everything downloaded again.** `make build` and `make qa` pass. `make data` rebuilt geo, socio and
-  economy identical to git except the Renfe timetable (2,495 -> 2,500 AVE trips), and climate with four more
-  earthquakes. It needed two fixes that are now in the code: the OpenStreetMap step went on with three layers missing
-  (it now stops and says which), and `culture/build.py` looked one place up by name in Wikidata and got no answer (every
-  place now carries its id).
+- **Clean clone, everything downloaded again.** `make build` and `make qa` pass, and `make data` gets to the end with
+  what Wikidata and OpenStreetMap had changed in four days and nothing else: same 5,893 hexes, 432 cities and 88
+  wonders with their ids; 49 of the 64 hex columns byte-identical and the other 15 different in at most 57 hexes;
+  42,457 bars instead of 42,441, 38,945 churches instead of 38,934, four more earthquakes, five more AVE trips.
+  Getting there took three fixes that are now in the code: the OpenStreetMap step went on with three layers missing
+  (it now stops and says which, and a second run only asks for those), `culture/build.py` looked one place up by name
+  in Wikidata and got no answer (every place now carries its id), and two source documents of the hand-made lists had
+  no downloader (they are in `fetch_inputs.py`).
 - **OpenStreetMap is the slow part:** the public Overpass servers took 3 h 14 min for the 23 layers, most of them in
   twelve pieces, and three layers did not arrive at the first try.
 
