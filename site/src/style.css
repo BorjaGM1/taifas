@@ -973,6 +973,10 @@ div.alm-k { margin-top: 6px; }
 #search { text-overflow: ellipsis; }
 @media (max-width: 600px) { .search-wrap:focus-within ~ .top-actions > #btnShare, .search-wrap:focus-within ~ .top-actions > #btnAlmanac { display: none; } }
 @media (max-width: 424px) { .search-wrap:not(:focus-within) #search::placeholder { color: transparent; } }
+/* the narrowest phones: the box left 107 px to what is typed at 360 (some 14 letters: «alquiler barato» lost its «a» off
+   the left edge). While it has the focus the name «TAIFAS» steps aside too and the crest stays; the × keeps off the text */
+@media (max-width: 424px) { #topbar:has(.search-wrap:focus-within) .brand-text { display: none; } }
+@media (max-width: 900px) and (hover: none) { #search::-webkit-search-cancel-button { margin-left: 6px; } }
 /* phones in landscape: the gestures in two pairs per row and the motto beside the title, so the cheat sheet fits in sight */
 @media (max-height: 500px) and (min-width: 640px) {
   .hp-dl { grid-template-columns: fit-content(22%) minmax(0, 1fr) fit-content(22%) minmax(0, 1fr); }
@@ -1628,6 +1632,29 @@ button.yield-chip:disabled { cursor: default; }
 @keyframes egg-wobble { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-12deg); } 70% { transform: rotate(9deg); } }
 @media (prefers-reduced-motion: reduce) {
   #topbar .brand .crest.egg-wobble, .loading-phrase.in { animation: none; }
+}
+/* the dragon of the raya, woken (the «dragon» egg, ui/eggs.js): a layer over the canvas and under the panels, at the
+   dragon drawn on the map and of its size (font-size). It grows, turns to Spain, spits three flames and shrinks back */
+.egg-dragon { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 13; pointer-events: none; line-height: 1;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+.egg-dragon > * { position: absolute; left: 0; top: 0; font-style: normal; transform: translate(-50%, -50%); }
+.egg-dragon-d { animation: egg-dragon 3.4s ease-in-out both; }
+.egg-dragon i { opacity: 0; margin-left: var(--sx, 0px); font-size: calc(var(--k, 6) * 0.5em); animation: egg-flame 0.9s ease-out both; }
+.egg-dragon i:nth-of-type(1) { animation-delay: 1.3s; --fy: -1.5em; }
+.egg-dragon i:nth-of-type(2) { animation-delay: 1.55s; --fy: -0.1em; }
+.egg-dragon i:nth-of-type(3) { animation-delay: 1.8s; --fy: -0.8em; }
+@keyframes egg-dragon {
+  0%, 100% { transform: translate(-50%, -50%) scale(1); }
+  12% { transform: translate(calc(-50% + var(--sx, 0px)), -50%) scale(calc(var(--k, 6) * 1.12)) rotate(-10deg); }
+  19% { transform: translate(calc(-50% + var(--sx, 0px)), -50%) scale(calc(var(--k, 6) * 0.94)) rotate(8deg); }
+  26%, 30% { transform: translate(calc(-50% + var(--sx, 0px)), -50%) scale(var(--k, 6)); }
+  37%, 80% { transform: translate(calc(-50% + var(--sx, 0px)), -50%) scale(calc(var(--k, 6) * -1), var(--k, 6)); }
+  88% { transform: translate(calc(-50% + var(--sx, 0px)), -50%) scale(var(--k, 6)); }
+}
+@keyframes egg-flame {
+  0% { opacity: 0; transform: translate(0.9em, -0.9em) scale(0.6); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translate(4.6em, var(--fy)) scale(1.9); }
 }
 
 /* «?» help: Cuaderno de hallazgos (ui/help.js, from A.eggs) */

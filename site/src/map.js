@@ -12,6 +12,7 @@
   const FONT_DISP = '"IM Fell English SC", "IM Fell English", Georgia, serif';
   const FONT_DISP_I = '"IM Fell English", Georgia, serif';
   const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+  let dragon = null; // Portugal's dragon as last drawn: [x, y] in the map's own px at scale 1, and its size in px
 
   let canvas, ctx, dpr = 1, W = 0, H = 0;
   let n = 0, R = 5773.5, cols, enums;
@@ -773,6 +774,7 @@
     g = layer.lctx;
     toScreen();
     g.clearRect(0, 0, lw, lh);
+    dragon = null;
     const placed = [];
     // city banners drawn (normalised names + box): a province or region label of the same name next to one is a repeat
     const banners = [];
@@ -871,7 +873,7 @@
         g.font = `italic ${fs}px ${FONT_DISP_I}`;
         g.fillStyle = big ? "rgba(225, 190, 130, 0.75)" : "rgba(210,205,190,0.55)";
         g.fillText(nbh.label, x, y + fs * 0.2);
-        if (big) { g.font = `${Math.round(fs * 1.3)}px ${EMOJI}`; g.globalAlpha = 0.8; g.fillText("🐉", x, y + fs * 1.5); g.globalAlpha = 1; }
+        if (big) { g.font = `${Math.round(fs * 1.3)}px ${EMOJI}`; g.globalAlpha = 0.8; g.fillText("🐉", x, y + fs * 1.5); g.globalAlpha = 1; dragon = [(x - ox) / s, (y + fs * 1.5 - oy) / s, Math.round(fs * 1.3)]; }
       } else {
         g.font = `${fs}px ${FONT_SC}`;
         letterSpaced(g, nbh.name.toUpperCase(), x, y, 2);
@@ -2021,6 +2023,8 @@
     return hit;
   };
   M.screenOf = function (i) { return { x: X[i] * view.s + view.ox, y: Y[i] * view.s + view.oy }; };
+  /** where Portugal's dragon is drawn now (screen point and size in px), or null while it is not (names off, no room) */
+  M.dragonAt = function () { return dragon ? { x: dragon[0] * view.s + view.ox, y: dragon[1] * view.s + view.oy, px: dragon[2] } : null; };
   /** screen point p over the town drawn on hex i (from 14 px), whose click opens the city: it takes the pointer cursor */
   function onTown(i, p) {
     const L = layer, b = L && L.towns && L.towns.get(i);

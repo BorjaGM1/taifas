@@ -343,6 +343,34 @@
       // dragon wakes, the map flies back to the view of the first knock. k0: that view; kDbl: a double click came between the
       // knocks; kLate: until when the double click of the last knock (it comes after its pointerup) is undone too
       let knocks = [], k0 = null, kDbl = false, kLate = 0;
+      // the dragon wakes: the one drawn under «Aquí hay dragones» grows, turns to Spain, spits three flames and goes back
+      // to sleep. It plays on a layer over the canvas that follows the view (the map may fly back meanwhile); with the
+      // names off there is no dragon drawn, and it comes out where the last knock fell
+      let drg = null;
+      const placeDragon = () => {
+        const at = (M.dragonAt && M.dragonAt()) || drg.at;
+        drg.at = at;
+        drg.el.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
+        drg.el.style.fontSize = at.px + "px";
+        // grown, it is some 100 px wide whatever the size it is drawn at (--k), and steps in from the edge of a phone (--sx)
+        const big = Math.max(84, Math.min(120, cv.clientWidth * 0.09));
+        drg.el.style.setProperty("--k", (big / at.px).toFixed(2));
+        drg.el.style.setProperty("--sx", Math.max(0, Math.round(big / 2 + 8 - at.x)) + "px");
+      };
+      const sleepDragon = () => { if (drg) { clearTimeout(drg.t); drg.el.remove(); drg = null; } };
+      const wakeDragon = (sx, sy) => {
+        if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        sleepDragon();
+        const el = document.createElement("div");
+        el.className = "egg-dragon";
+        el.setAttribute("aria-hidden", "true");
+        el.innerHTML = '<span class="egg-dragon-d">🐉</span><i>🔥</i><i>🔥</i><i>🔥</i>';
+        drg = { el, at: { x: sx, y: sy, px: 22 }, t: setTimeout(sleepDragon, 4500) };
+        placeDragon();
+        el.firstChild.addEventListener("animationend", sleepDragon);
+        cv.insertAdjacentElement("afterend", el);
+      };
+      if (M.on) M.on("view", () => { if (drg) placeDragon(); });
       const unzoom = () => { const v = k0; if (v && M.flyTo) setTimeout(() => M.flyTo(v.x, v.y, v.hexPx), 0); };
       if (cv) {
         cv.addEventListener("dblclick", () => { if (Date.now() < kLate) unzoom(); else if (knocks.length) kDbl = true; }, { passive: true });
@@ -363,7 +391,7 @@
           knocks.push(now);
           if (knocks.length >= 3) {
             knocks = [];
-            if (fire("dragon", SAY.dragon())) { if (kDbl) unzoom(); else kLate = now + 600; }
+            if (fire("dragon", SAY.dragon())) { wakeDragon(sx, sy); if (kDbl) unzoom(); else kLate = now + 600; }
           }
         };
         cv.addEventListener("pointerup", up, { passive: true });
